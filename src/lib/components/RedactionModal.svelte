@@ -1,17 +1,26 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { DocumentAttachment, RedactionItem } from '../types';
+  import type { DocumentAttachment, RedactionItem, ScrubResult } from '../types';
   import { escapeHtml } from '../markdown';
 
   interface Props {
     open: boolean;
     documents: DocumentAttachment[];
     pendingMessage: string;
+    /** The backend's scrub of `pendingMessage` — the same engine that masks it on send. */
+    promptScrub?: ScrubResult | null;
     onConfirmSend: (overrides: Record<string, string>, useScrubbed: boolean) => void;
     onClose: () => void;
   }
 
-  let { open, documents, pendingMessage, onConfirmSend, onClose }: Props = $props();
+  let {
+    open,
+    documents,
+    pendingMessage,
+    promptScrub = null,
+    onConfirmSend,
+    onClose
+  }: Props = $props();
 
   const CANONICAL_PII_PILLS = [
     { placeholder: '[PATIENT_NAME]', label: 'Patient Name' },
@@ -62,48 +71,6 @@
     documents.find((d) => d.id === activeDocId) ?? documents[0] ?? null
   );
 
-  function previewPromptScrub(raw: string): {
-    scrubbed: string;
-    counts: Record<string, number>;
-  } {
-    const counts: Record<string, number> = {};
-    if (!raw) return { scrubbed: '', counts };
-
-    let text = raw;
-    const applyRule = (regex: RegExp, placeholder: string, prefixGroup = false) => {
-      text = text.replace(regex, (...args) => {
-        counts[placeholder] = (counts[placeholder] ?? 0) + 1;
-        if (prefixGroup && typeof args[1] === 'string') {
-          return `${args[1]}${placeholder}`;
-        }
-        return placeholder;
-      });
-    };
-
-    applyRule(
-      /((?:Patient\s*Name|Nama\s*Pasien|Pasien|Name|Nama)\s*[:#-]\s*)([^\n,;]+)/gi,
-      '[PATIENT_NAME]',
-      true
-    );
-    applyRule(/\b(?:\d{16}|\d{3}-\d{2}-\d{4})\b/g, '[NATIONAL_ID]');
-    applyRule(
-      /\b(?:MRN|No\.?\s*RM|Patient\s*ID|Med(?:ical)?\s*Rec(?:ord)?|Reg\.?\s*No)\s*[:#-]?\s*[A-Z0-9-]+/gi,
-      '[PATIENT_MRN]'
-    );
-    applyRule(
-      /((?:DOB|Date\s*of\s*Birth|Tgl\.?\s*Lahir|Tanggal\s*Lahir)\s*[:#-]\s*)([^\n,;]+)/gi,
-      '[DOB]',
-      true
-    );
-    applyRule(/((?:Address|Alamat)\s*[:#-]\s*)([^\n]+)/gi, '[ADDRESS]', true);
-    applyRule(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[EMAIL]');
-    applyRule(/(?:\+62|62|0)8\d{7,11}\b|\+?\d[\d\s().-]{8,}\d/g, '[PHONE]');
-
-    return { scrubbed: text, counts };
-  }
-
-  let promptPreview = $derived(previewPromptScrub(pendingMessage));
-
   function normalizePlaceholder(item: RedactionItem): string {
     const ph = item.placeholder.trim().toUpperCase();
     if (ph.startsWith('[') && ph.endsWith(']')) return ph;
@@ -117,6 +84,18 @@
     if (cat.includes('EMAIL') || cat.includes('MAIL')) return '[EMAIL]';
     return `[${ph || 'REDACTED'}]`;
   }
+
+  // The preview must be what is actually sent, so it comes from the backend scrubber
+  // rather than a second set of rules here. Without a result, nothing is claimed as masked.
+  let promptPreview = $derived.by(() => {
+    const counts: Record<string, number> = {};
+    if (!promptScrub) return { scrubbed: pendingMessage, counts, available: false };
+    for (const item of promptScrub.items) {
+      const key = normalizePlaceholder(item);
+      counts[key] = (counts[key] ?? 0) + (item.count || 1);
+    }
+    return { scrubbed: promptScrub.scrubbedText, counts, available: true };
+  });
 
   let summaryPills = $derived.by(() => {
     const counts: Record<string, number> = {};
@@ -414,10 +393,14 @@
 
             <div class="preview-pane pane-scrubbed">
               <div class="pane-header">
-                <span class="pane-title">Auto-Scrubbed Message Preview</span>
-                <span class="pane-tag tag-safe">Sent When Scrubbing Enabled</span>
+                <span class="pane-title">What Will Be Sent</span>
+                <span class="pane-tag tag-safe">
+                  {promptPreview.available ? 'Sent When Masking Is On' : 'Preview Unavailable'}
+                </span>
               </div>
-              <div class="raw-text-box">{promptPreview.scrubbed || '(No prompt text entered)'}</div>
+              <div class="raw-text-box">
+                {(useScrubbed ? promptPreview.scrubbed : pendingMessage) || '(No prompt text entered)'}
+              </div>
             </div>
           </div>
         {/if}
@@ -429,6 +412,14 @@
               {useScrubbed ? promptPreview.scrubbed : pendingMessage}
             </span>
           </div>
+        {/if}
+
+        {#if totalRedactionCount === 0}
+          <p class="manual-check-note" role="note">
+            <strong>Nothing was masked automatically.</strong>
+            Names, addresses and other details written in free-form sentences can be missed —
+            read the text above and choose Cancel to edit it if anything personal remains.
+          </p>
         {/if}
 
         <div class="payload-mode-box" class:is-unredacted={!useScrubbed}>
@@ -480,10 +471,12 @@
 
 <style>
   .m3-dialog-scrim {
+    animation: md-enter-fade var(--md-sys-motion-duration-medium)
+      var(--md-sys-motion-easing-standard) both;
     position: fixed;
     inset: 0;
     z-index: 950;
-    background: rgba(16, 24, 24, 0.5);
+    background: var(--md-sys-color-scrim);
     backdrop-filter: blur(4px);
     display: flex;
     align-items: center;
@@ -492,13 +485,15 @@
   }
 
   .m3-dialog-surface {
+    animation: md-enter-scale var(--md-sys-motion-duration-medium4)
+      var(--md-sys-motion-easing-emphasized-decelerate) both;
     width: min(980px, 100%);
     max-height: calc(100vh - 40px);
-    background: var(--md-sys-color-surface-container-high, #e3e9e8);
-    color: var(--md-sys-color-on-surface, #161d1d);
-    border: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    background: var(--md-sys-color-surface-container-high, #e4eae4);
+    color: var(--md-sys-color-on-surface, #171d19);
+    border: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
     border-radius: var(--md-sys-shape-corner-extra-large, 28px);
-    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.22);
+    box-shadow: 0 24px 48px rgba(var(--md-sys-color-shadow-rgb), 0.22);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -510,7 +505,7 @@
     justify-content: space-between;
     gap: 14px;
     padding: 20px 24px 16px;
-    border-bottom: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    border-bottom: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
   }
 
   .header-title-group {
@@ -523,8 +518,8 @@
     width: 40px;
     height: 40px;
     border-radius: 14px;
-    background: var(--md-sys-color-primary-container, #9cf1f0);
-    color: var(--md-sys-color-on-primary-container, #002020);
+    background: var(--md-sys-color-primary-container, #8df7be);
+    color: var(--md-sys-color-on-primary-container, #002112);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -535,13 +530,13 @@
     margin: 0;
     font-size: 1.12rem;
     font-weight: 700;
-    color: var(--md-sys-color-on-surface, #161d1d);
+    color: var(--md-sys-color-on-surface, #171d19);
   }
 
   .dialog-subtitle {
     margin: 2px 0 0;
     font-size: 0.8rem;
-    color: var(--md-sys-color-on-surface-variant, #3f4948);
+    color: var(--md-sys-color-on-surface-variant, #404943);
   }
 
   .header-right {
@@ -556,13 +551,13 @@
     border-radius: var(--md-sys-shape-corner-full, 9999px);
     font-size: 0.76rem;
     font-weight: 700;
-    background: var(--md-sys-color-surface-container-highest, #dde4e3);
-    color: var(--md-sys-color-on-surface-variant, #3f4948);
+    background: var(--md-sys-color-surface-container-highest, #dee4de);
+    color: var(--md-sys-color-on-surface-variant, #404943);
   }
 
   .total-masked-chip.has-detections {
-    background: var(--md-sys-color-primary-container, #9cf1f0);
-    color: var(--md-sys-color-on-primary-container, #002020);
+    background: var(--md-sys-color-primary-container, #8df7be);
+    color: var(--md-sys-color-on-primary-container, #002112);
   }
 
   .close-icon-btn {
@@ -571,7 +566,7 @@
     border-radius: var(--md-sys-shape-corner-full, 9999px);
     border: 0;
     background: transparent;
-    color: var(--md-sys-color-on-surface-variant, #3f4948);
+    color: var(--md-sys-color-on-surface-variant, #404943);
     font-size: 1.25rem;
     line-height: 1;
     display: inline-flex;
@@ -580,8 +575,8 @@
   }
 
   .close-icon-btn:hover {
-    background: var(--md-sys-color-surface-container-highest, #dde4e3);
-    color: var(--md-sys-color-on-surface, #161d1d);
+    background: var(--md-sys-color-surface-container-highest, #dee4de);
+    color: var(--md-sys-color-on-surface, #171d19);
   }
 
   /* M3 Filter Chips Strip */
@@ -590,8 +585,8 @@
     flex-wrap: wrap;
     gap: 8px;
     padding: 12px 24px;
-    background: var(--md-sys-color-surface-container, #e9efee);
-    border-bottom: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    background: var(--md-sys-color-surface-container, #e9efe9);
+    border-bottom: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
   }
 
   .m3-filter-chip {
@@ -601,16 +596,16 @@
     padding: 4px 11px;
     border-radius: var(--md-sys-shape-corner-small, 8px);
     background: var(--md-sys-color-surface-container-lowest, #ffffff);
-    border: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    border: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
     opacity: 0.62;
     font-size: 0.74rem;
   }
 
   .m3-filter-chip.is-selected {
     opacity: 1;
-    background: var(--md-sys-color-secondary-container, #cce8e7);
+    background: var(--md-sys-color-secondary-container, #d0e8d6);
     border-color: transparent;
-    color: var(--md-sys-color-on-secondary-container, #051f1f);
+    color: var(--md-sys-color-on-secondary-container, #0b1f14);
   }
 
   .filter-check {
@@ -659,17 +654,17 @@
     gap: 7px;
     padding: 6px 13px;
     border-radius: var(--md-sys-shape-corner-full, 9999px);
-    border: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    border: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
     background: var(--md-sys-color-surface-container-lowest, #ffffff);
-    color: var(--md-sys-color-on-surface-variant, #3f4948);
+    color: var(--md-sys-color-on-surface-variant, #404943);
     font-size: 0.8rem;
     font-weight: 600;
   }
 
   .doc-tab-btn.is-active {
-    background: var(--md-sys-color-primary-container, #9cf1f0);
-    border-color: var(--md-sys-color-primary, #006a6a);
-    color: var(--md-sys-color-on-primary-container, #002020);
+    background: var(--md-sys-color-primary-container, #8df7be);
+    border-color: var(--md-sys-color-primary, #006c46);
+    color: var(--md-sys-color-on-primary-container, #002112);
   }
 
   .tab-filename {
@@ -682,7 +677,7 @@
   .tab-count {
     padding: 1px 6px;
     border-radius: 999px;
-    background: rgba(0, 106, 106, 0.14);
+    background: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent);
     font-size: 0.7rem;
     font-weight: 700;
   }
@@ -691,7 +686,7 @@
   .m3-segmented-group {
     display: inline-flex;
     border-radius: var(--md-sys-shape-corner-full, 9999px);
-    border: 1px solid var(--md-sys-color-outline, #6f7979);
+    border: 1px solid var(--md-sys-color-outline, #707972);
     overflow: hidden;
     background: var(--md-sys-color-surface-container-lowest, #ffffff);
   }
@@ -699,9 +694,9 @@
   .seg-btn {
     padding: 6px 13px;
     border: 0;
-    border-right: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    border-right: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
     background: transparent;
-    color: var(--md-sys-color-on-surface-variant, #3f4948);
+    color: var(--md-sys-color-on-surface-variant, #404943);
     font-size: 0.76rem;
     font-weight: 600;
   }
@@ -711,8 +706,8 @@
   }
 
   .seg-btn.is-selected {
-    background: var(--md-sys-color-secondary-container, #cce8e7);
-    color: var(--md-sys-color-on-secondary-container, #051f1f);
+    background: var(--md-sys-color-secondary-container, #d0e8d6);
+    color: var(--md-sys-color-on-secondary-container, #0b1f14);
   }
 
   /* Comparison Grid */
@@ -731,13 +726,13 @@
     display: flex;
     flex-direction: column;
     border-radius: var(--md-sys-shape-corner-large, 16px);
-    border: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    border: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
     overflow: hidden;
     background: var(--md-sys-color-surface-container-lowest, #ffffff);
   }
 
   .pane-scrubbed {
-    border-color: var(--md-sys-color-primary, #006a6a);
+    border-color: var(--md-sys-color-primary, #006c46);
   }
 
   .pane-header {
@@ -746,19 +741,19 @@
     justify-content: space-between;
     gap: 8px;
     padding: 9px 14px;
-    background: var(--md-sys-color-surface-container-low, #eff5f4);
-    border-bottom: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    background: var(--md-sys-color-surface-container-low, #eff5ef);
+    border-bottom: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
     flex-wrap: wrap;
   }
 
   .pane-scrubbed .pane-header {
-    background: color-mix(in srgb, var(--md-sys-color-primary-container, #9cf1f0) 40%, #ffffff);
+    background: color-mix(in srgb, var(--md-sys-color-primary-container, #8df7be) 40%, #ffffff);
   }
 
   .pane-title {
     font-size: 0.78rem;
     font-weight: 700;
-    color: var(--md-sys-color-on-surface, #161d1d);
+    color: var(--md-sys-color-on-surface, #171d19);
   }
 
   .pane-tag {
@@ -769,13 +764,13 @@
   }
 
   .tag-local {
-    background: var(--md-sys-color-surface-container-highest, #dde4e3);
-    color: var(--md-sys-color-on-surface-variant, #3f4948);
+    background: var(--md-sys-color-surface-container-highest, #dee4de);
+    color: var(--md-sys-color-on-surface-variant, #404943);
   }
 
   .tag-safe {
-    background: var(--md-sys-color-primary-container, #9cf1f0);
-    color: var(--md-sys-color-on-primary-container, #002020);
+    background: var(--md-sys-color-primary-container, #8df7be);
+    color: var(--md-sys-color-on-primary-container, #002112);
   }
 
   .quick-mask-tools {
@@ -788,8 +783,8 @@
     padding: 3px 9px;
     border-radius: var(--md-sys-shape-corner-full, 9999px);
     border: 0;
-    background: var(--md-sys-color-secondary-container, #cce8e7);
-    color: var(--md-sys-color-on-secondary-container, #051f1f);
+    background: var(--md-sys-color-secondary-container, #d0e8d6);
+    color: var(--md-sys-color-on-secondary-container, #0b1f14);
     font-size: 0.7rem;
     font-weight: 700;
   }
@@ -809,7 +804,7 @@
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: 0.8rem;
     line-height: 1.55;
-    color: var(--md-sys-color-on-surface, #161d1d);
+    color: var(--md-sys-color-on-surface, #171d19);
   }
 
   .raw-text-box :global(.pii-highlight-mark) {
@@ -829,7 +824,7 @@
     resize: none;
     outline: none;
     background: var(--md-sys-color-surface-container-lowest, #ffffff);
-    color: var(--md-sys-color-on-surface, #161d1d);
+    color: var(--md-sys-color-on-surface, #171d19);
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: 0.8rem;
     line-height: 1.55;
@@ -839,7 +834,7 @@
     padding: 10px 14px;
     border-radius: var(--md-sys-shape-corner-medium, 12px);
     background: var(--md-sys-color-surface-container-lowest, #ffffff);
-    border: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    border: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
     font-size: 0.81rem;
     display: flex;
     gap: 8px;
@@ -848,19 +843,29 @@
 
   .prompt-companion-label {
     font-weight: 700;
-    color: var(--md-sys-color-primary, #006a6a);
+    color: var(--md-sys-color-primary, #006c46);
   }
 
   .prompt-companion-text {
-    color: var(--md-sys-color-on-surface, #161d1d);
+    color: var(--md-sys-color-on-surface, #171d19);
   }
 
   /* M3 Switch Row */
+  .manual-check-note {
+    margin: 0;
+    padding: 10px 14px;
+    border-radius: var(--md-sys-shape-corner-medium, 12px);
+    background: var(--md-sys-color-warning-container, #ffedd5);
+    color: var(--md-sys-color-on-warning-container, #5c2800);
+    font-size: 0.82rem;
+    line-height: 1.45;
+  }
+
   .payload-mode-box {
     padding: 12px 16px;
     border-radius: var(--md-sys-shape-corner-large, 16px);
     background: var(--md-sys-color-surface-container-lowest, #ffffff);
-    border: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    border: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
   }
 
   .payload-mode-box.is-unredacted {
@@ -886,8 +891,8 @@
     width: 44px;
     height: 24px;
     border-radius: 9999px;
-    background: var(--md-sys-color-surface-container-highest, #dde4e3);
-    border: 2px solid var(--md-sys-color-outline, #6f7979);
+    background: var(--md-sys-color-surface-container-highest, #dee4de);
+    border: 2px solid var(--md-sys-color-outline, #707972);
     position: relative;
     flex-shrink: 0;
     transition: background 0.16s ease, border-color 0.16s ease;
@@ -897,7 +902,7 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    background: var(--md-sys-color-outline, #6f7979);
+    background: var(--md-sys-color-outline, #707972);
     position: absolute;
     top: 3px;
     left: 3px;
@@ -905,8 +910,8 @@
   }
 
   .toggle-control input:checked + .m3-switch-track {
-    background: var(--md-sys-color-primary, #006a6a);
-    border-color: var(--md-sys-color-primary, #006a6a);
+    background: var(--md-sys-color-primary, #006c46);
+    border-color: var(--md-sys-color-primary, #006c46);
   }
 
   .toggle-control input:checked + .m3-switch-track .m3-switch-thumb {
@@ -926,8 +931,8 @@
     justify-content: flex-end;
     gap: 10px;
     padding: 14px 24px 18px;
-    border-top: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
-    background: var(--md-sys-color-surface-container, #e9efee);
+    border-top: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
+    background: var(--md-sys-color-surface-container, #e9efe9);
   }
 
   .m3-text-btn {
@@ -935,13 +940,13 @@
     border-radius: var(--md-sys-shape-corner-full, 9999px);
     border: 0;
     background: transparent;
-    color: var(--md-sys-color-primary, #006a6a);
+    color: var(--md-sys-color-primary, #006c46);
     font-size: 0.85rem;
     font-weight: 700;
   }
 
   .m3-text-btn:hover {
-    background: color-mix(in srgb, var(--md-sys-color-primary, #006a6a) 10%, transparent);
+    background: color-mix(in srgb, var(--md-sys-color-primary, #006c46) 10%, transparent);
   }
 
   .m3-filled-btn {
@@ -951,7 +956,7 @@
     padding: 10px 22px;
     border-radius: var(--md-sys-shape-corner-full, 9999px);
     border: 0;
-    background: var(--md-sys-color-primary, #006a6a);
+    background: var(--md-sys-color-primary, #006c46);
     color: var(--md-sys-color-on-primary, #ffffff);
     font-size: 0.85rem;
     font-weight: 700;
@@ -959,12 +964,12 @@
 
   .m3-filled-btn.is-danger {
     background: var(--md-sys-color-error, #ba1a1a);
-    color: #ffffff;
+    color: var(--md-sys-color-on-error, #ffffff);
   }
 
   .m3-filled-btn:hover {
     filter: brightness(1.06);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+    box-shadow: 0 2px 6px rgba(var(--md-sys-color-shadow-rgb), 0.18);
   }
 
   @media (max-width: 780px) {

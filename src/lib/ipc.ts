@@ -7,6 +7,7 @@ import type {
   ConversationSummary,
   DocumentAttachment,
   ExportDoctorBriefResponse,
+  ModelOption,
   ProviderId,
   ProviderStatus,
   ScrubResult,
@@ -68,6 +69,10 @@ export function updateSettings(settings: AppSettings): Promise<AppSettings> {
 
 export function checkProviders(): Promise<ProviderStatus[]> {
   return callCommand<ProviderStatus[]>('check_providers');
+}
+
+export function listProviderModels(provider: ProviderId): Promise<ModelOption[]> {
+  return callCommand<ModelOption[]>('list_provider_models', { provider });
 }
 
 export function listConversations(): Promise<ConversationSummary[]> {
@@ -210,4 +215,16 @@ export function fileToBase64(file: File): Promise<string> {
     };
     reader.readAsDataURL(file);
   });
+}
+
+/**
+ * Opens the print dialog for the window. Inside Tauri the webview's own `window.print()` is not
+ * permitted, so the native command is used; in a browser the standard call works.
+ */
+export async function printWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('print_window');
+    return;
+  }
+  window.print();
 }

@@ -53,8 +53,13 @@
   let activeHealthState = $derived(getHealthState(activeStatus));
 </script>
 
-<header class="m3-top-app-bar" aria-label="AI CLI Provider Switcher and HCAI Controls">
-  <div class="bar-left">
+<header
+  class="m3-top-app-bar"
+  aria-label="AI CLI Provider Switcher and HCAI Controls"
+  data-tauri-drag-region
+>
+  <div class="bar-row" data-tauri-drag-region>
+  <div class="bar-left" data-tauri-drag-region>
     {#if sidebarCollapsed}
       <button
         type="button"
@@ -133,7 +138,7 @@
     </div>
   </div>
 
-  <div class="bar-right">
+  <div class="bar-right" data-tauri-drag-region>
     <!-- Authentic M3 Switch for HCAI PII Auto-Scrub -->
     <button
       type="button"
@@ -168,6 +173,7 @@
       class="m3-assist-chip"
       class:active={xaiPanelOpen}
       aria-pressed={xaiPanelOpen}
+      aria-label="XAI & Evidence Standards"
       title="Open XAI & HCAI Transparency Side Sheet (Peer-Reviewed Journals & Official Guidelines Policy)"
       onclick={() => onToggleXaiPanel?.()}
     >
@@ -176,34 +182,70 @@
         <path d="M9 8.2v3.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
         <circle cx="9" cy="5.8" r="0.9" fill="currentColor" />
       </svg>
-      <span>XAI &amp; Evidence Standards</span>
+      <span class="assist-chip-label">XAI &amp; Evidence Standards</span>
     </button>
+  </div>
   </div>
 </header>
 
 <style>
+  /* The bar adapts to its own width (not the window's): the drawer and side sheet
+     change how much room it has. It stays on one row and sheds labels instead of wrapping. */
   .m3-top-app-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    container-type: inline-size;
     padding: 10px 18px;
     background: var(--md-sys-color-surface-container-lowest);
     border-bottom: 1px solid var(--md-sys-color-outline-variant);
     flex-shrink: 0;
-    flex-wrap: wrap;
+  }
+
+  .bar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
   }
 
   .bar-left {
     display: flex;
     align-items: center;
     gap: 10px;
-    flex-wrap: wrap;
     min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  @container (max-width: 900px) {
+    .assist-chip-label {
+      display: none;
+    }
+
+    .m3-assist-chip {
+      padding: 0 10px;
+    }
+  }
+
+  @container (max-width: 700px) {
+    .status-text,
+    .switch-label {
+      display: none;
+    }
+
+    .m3-status-chip {
+      padding-left: 4px;
+      padding-right: 4px;
+    }
+  }
+
+  @container (max-width: 520px) {
+    .m3-segment-btn {
+      padding: 0 8px;
+      font-size: 0.74rem;
+    }
   }
 
   /* M3 Segmented Button Group */
   .m3-segmented-group {
+    flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     border-radius: var(--md-sys-shape-corner-full);
@@ -235,7 +277,7 @@
   }
 
   .m3-segment-btn:hover:not(:disabled) {
-    background: rgba(22, 29, 29, 0.06);
+    background: color-mix(in srgb, var(--md-sys-color-on-surface) 6%, transparent);
     color: var(--md-sys-color-on-surface);
   }
 
@@ -279,6 +321,8 @@
     font-size: 0.74rem;
     font-weight: 500;
     max-width: 240px;
+    min-width: 0;
+    flex: 0 1 auto;
   }
 
   .m3-status-chip.ready {
@@ -302,7 +346,7 @@
     height: 22px;
     border-radius: var(--md-sys-shape-corner-full);
     border: none;
-    background: rgba(22, 29, 29, 0.06);
+    background: color-mix(in srgb, var(--md-sys-color-on-surface) 6%, transparent);
     color: currentColor;
     display: inline-flex;
     align-items: center;
@@ -312,7 +356,7 @@
   }
 
   .refresh-icon-btn:hover:not(:disabled) {
-    background: rgba(22, 29, 29, 0.14);
+    background: color-mix(in srgb, var(--md-sys-color-on-surface) 14%, transparent);
   }
 
   .spinning {
@@ -329,7 +373,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    flex-wrap: wrap;
+    flex-shrink: 0;
   }
 
   /* Authentic M3 Switch */

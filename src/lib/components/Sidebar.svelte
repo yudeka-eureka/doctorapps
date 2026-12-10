@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { ConversationSummary } from '../types';
+  import { slide } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
 
   interface Props {
     conversations: ConversationSummary[];
@@ -30,6 +32,8 @@
   }: Props = $props();
 
   let filterQuery = $state('');
+  // Deleting a consultation is permanent, so it takes a second, explicit click.
+  let confirmingDeleteId = $state<string | null>(null);
 
   let filteredConversations = $derived(
     filterQuery.trim()
@@ -73,6 +77,8 @@
 <div class="m3-nav-shell">
   <!-- Material Design 3 Desktop Navigation Rail -->
   <nav class="m3-nav-rail" aria-label="Primary Navigation Rail">
+    <!-- Room for the macOS traffic lights; dragging here moves the window. -->
+    <div class="rail-titlebar" data-tauri-drag-region aria-hidden="true"></div>
     <div class="rail-top">
       <button
         type="button"
@@ -186,8 +192,12 @@
 
   <!-- Collapsible Material Design 3 Navigation Drawer -->
   {#if !collapsed}
-    <aside class="m3-nav-drawer" aria-label="Consultations History Drawer">
-      <div class="drawer-header">
+    <aside
+      class="m3-nav-drawer"
+      aria-label="Consultations History Drawer"
+      transition:slide={{ axis: 'x', duration: 320, easing: cubicOut }}
+    >
+      <div class="drawer-header" data-tauri-drag-region>
         <div class="brand-lockup">
           <div class="brand-badge" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
@@ -195,7 +205,7 @@
                 d="M12 2.5L4.5 5.8v5.5c0 5.1 3.2 9.8 7.5 11.2 4.3-1.4 7.5-6.1 7.5-11.2V5.8L12 2.5z"
                 stroke="currentColor"
                 stroke-width="1.9"
-                fill="rgba(0, 106, 106, 0.14)"
+                style="fill: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)"
               />
               <path
                 d="M12 8.2v7.6M8.2 12h7.6"
@@ -206,7 +216,7 @@
             </svg>
           </div>
           <div class="brand-copy">
-            <span class="brand-name">DoctorApps</span>
+            <span class="brand-name">KonsultasiDokterAI</span>
             <span class="brand-sub">Clinical Health Studio</span>
           </div>
         </div>
@@ -246,7 +256,38 @@
           <ul class="conv-list">
             {#each filteredConversations as item (item.id)}
               {@const isActive = item.id === activeConversationId}
-              <li class="m3-drawer-item" class:active={isActive}>
+              <li
+                class="m3-drawer-item"
+                class:active={isActive}
+                class:confirming={confirmingDeleteId === item.id}
+              >
+                {#if confirmingDeleteId === item.id}
+                  <div
+                    class="delete-confirm"
+                    role="group"
+                    aria-label={`Confirm deleting ${item.title || 'consultation'}`}
+                  >
+                    <span class="delete-confirm-text">Delete permanently?</span>
+                    <button
+                      type="button"
+                      class="confirm-delete-btn"
+                      {disabled}
+                      onclick={() => {
+                        confirmingDeleteId = null;
+                        onDeleteConversation(item.id);
+                      }}
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      class="cancel-delete-btn"
+                      onclick={() => (confirmingDeleteId = null)}
+                    >
+                      Keep
+                    </button>
+                  </div>
+                {:else}
                 <button
                   type="button"
                   class="conv-select-btn"
@@ -274,7 +315,7 @@
                   {disabled}
                   onclick={(e) => {
                     e.stopPropagation();
-                    onDeleteConversation(item.id);
+                    confirmingDeleteId = item.id;
                   }}
                 >
                   <svg viewBox="0 0 16 16" width="13" height="13" fill="none">
@@ -286,6 +327,7 @@
                     />
                   </svg>
                 </button>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -316,6 +358,45 @@
   /* ==========================================================================
      M3 Navigation Rail (78px)
      ========================================================================== */
+  .rail-titlebar {
+    display: none;
+  }
+
+  /* macOS: rail and drawer sit on the window's translucent sidebar material. */
+  :global(html.tauri-macos) .m3-nav-shell,
+  :global(html.tauri-macos) .m3-nav-rail,
+  :global(html.tauri-macos) .m3-nav-drawer {
+    background: transparent;
+  }
+
+  :global(html.tauri-macos) .m3-nav-rail {
+    position: relative;
+    padding-top: 52px;
+  }
+
+  :global(html.tauri-macos) .rail-titlebar {
+    display: block;
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 46px;
+  }
+
+  :global(html.tauri-macos) .drawer-header {
+    padding-top: 22px;
+  }
+
+  /* Flush with the rail, like a Finder or Mail sidebar, instead of a floating card. */
+  :global(html.tauri-macos) .m3-nav-drawer {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  :global(html.tauri-macos) .vault-card,
+  :global(html.tauri-macos) .m3-search-field {
+    background: var(--md-sys-color-surface-tint-glass);
+  }
+
   .m3-nav-rail {
     width: 78px;
     flex-shrink: 0;
@@ -382,7 +463,7 @@
   }
 
   .rail-item:hover .rail-pill {
-    background: rgba(22, 29, 29, 0.08);
+    background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
     color: var(--md-sys-color-on-surface);
   }
 
@@ -564,6 +645,11 @@
     line-height: 1.45;
   }
 
+  .conv-list > li {
+    animation: md-enter-up var(--md-sys-motion-duration-medium4)
+      var(--md-sys-motion-easing-emphasized-decelerate) both;
+  }
+
   .conv-list {
     list-style: none;
     margin: 0;
@@ -657,6 +743,54 @@
 
   .conv-delete-btn:hover:not(:disabled) {
     background: var(--md-sys-color-error-container);
+    color: var(--md-sys-color-on-error-container);
+  }
+
+  .m3-drawer-item.confirming,
+  .m3-drawer-item.confirming:hover {
+    background: var(--md-sys-color-error-container);
+  }
+
+  .delete-confirm {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 8px 7px 14px;
+    min-height: 48px;
+  }
+
+  .delete-confirm-text {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--md-sys-color-on-error-container);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .confirm-delete-btn,
+  .cancel-delete-btn {
+    height: 28px;
+    padding: 0 11px;
+    border-radius: var(--md-sys-shape-corner-full);
+    font-size: 0.76rem;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .confirm-delete-btn {
+    border: none;
+    background: var(--md-sys-color-error);
+    color: var(--md-sys-color-on-error);
+  }
+
+  .cancel-delete-btn {
+    border: 1px solid var(--md-sys-color-on-error-container);
+    background: transparent;
     color: var(--md-sys-color-on-error-container);
   }
 

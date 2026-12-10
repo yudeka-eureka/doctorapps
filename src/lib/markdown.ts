@@ -538,7 +538,7 @@ const CLINICAL_GUIDELINE_PATTERN =
 function extractCitationIdentifier(raw: string): string | undefined {
   const parts: string[] = [];
 
-  const doiMatch = raw.match(/(?:doi\s*:\s*|https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,9}\/[^\s),;>\]]+)/i);
+  const doiMatch = raw.match(/(?:doi\s*:\s*|https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,9}\/[^\s),;>\]`*]+)/i);
   if (doiMatch) {
     const cleanDoi = doiMatch[1].replace(/[.,;]+$/, '');
     parts.push(`DOI: ${cleanDoi}`);
@@ -569,7 +569,7 @@ function classifySingleCitation(raw: string): CitationEntry {
       raw: trimmed,
       html: renderInlineMarkdown(trimmed),
       tier: 'blocked_blog',
-      tierLabel: 'Blog Source Blocked — Not Peer-Reviewed',
+      tierLabel: 'Blog or commercial site',
       identifier
     };
   }
@@ -579,7 +579,7 @@ function classifySingleCitation(raw: string): CitationEntry {
       raw: trimmed,
       html: renderInlineMarkdown(trimmed),
       tier: 'journal',
-      tierLabel: 'Peer-Reviewed Journal',
+      tierLabel: 'Journal article',
       identifier
     };
   }
@@ -589,7 +589,7 @@ function classifySingleCitation(raw: string): CitationEntry {
       raw: trimmed,
       html: renderInlineMarkdown(trimmed),
       tier: 'guideline',
-      tierLabel: 'Official Clinical Guideline',
+      tierLabel: 'Clinical guideline',
       identifier
     };
   }
@@ -598,7 +598,7 @@ function classifySingleCitation(raw: string): CitationEntry {
     raw: trimmed,
     html: renderInlineMarkdown(trimmed),
     tier: 'unverified',
-    tierLabel: 'Unverified Reference — Confirm with Physician',
+    tierLabel: 'Other source',
     identifier
   };
 }
@@ -638,6 +638,9 @@ export function parseAndClassifyCitations(sourcesMarkdown: string): CitationEntr
       if (entry.length >= 6) {
         rawEntries.push(entry);
       }
+    } else if (/^[_*][^_*].*[_*]$/.test(trimmed)) {
+      // A whole-line italic remark ("All references above are…") is a note, not a citation.
+      continue;
     } else if (trimmed.length >= 16 && !trimmed.endsWith(':')) {
       // Standalone citation paragraph line (ignore short lead-in sentences)
       if (
@@ -688,7 +691,7 @@ const SECTION_META: Record<
   clinical_sources: {
     numberLabel: '05',
     defaultTitle: 'Clinical Evidence & Peer-Reviewed Sources',
-    subtitle: 'Verified medical journals & official clinical guidelines (zero blogs)'
+    subtitle: 'Each DOI and PMID is checked against Crossref and PubMed'
   }
 };
 

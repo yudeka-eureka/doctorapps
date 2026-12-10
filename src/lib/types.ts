@@ -16,6 +16,13 @@ export interface AppSettings {
   termsAcceptedAt: string | null;
   selectedProvider: ProviderId;
   piiScrubbingEnabled: boolean;
+  /** Model chosen per provider slug; a missing entry means the CLI's own default. */
+  selectedModels?: Record<string, string>;
+}
+
+export interface ModelOption {
+  id: string;
+  label: string;
 }
 
 export interface RedactionItem {
@@ -49,6 +56,8 @@ export interface ChatMessage {
   role: 'user' | 'assistant' | string;
   content: string;
   provider: string | null;
+  /** Model identifier reported by the provider CLI; null when the CLI does not report one. */
+  model?: string | null;
   attachmentIds: string[];
   disclaimerAppended: boolean;
   createdAt: string;

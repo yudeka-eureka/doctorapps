@@ -156,9 +156,8 @@ fn scrub_national_ids(input: &str, tracker: &mut RedactionTracker) -> String {
         .expect("LABELED_NID_RE")
     });
 
-    let bare_re = BARE_NID_RE.get_or_init(|| {
-        Regex::new(r"\b(?:\d{16}|\d{3}-\d{2}-\d{4})\b").expect("BARE_NID_RE")
-    });
+    let bare_re = BARE_NID_RE
+        .get_or_init(|| Regex::new(r"\b(?:\d{16}|\d{3}-\d{2}-\d{4})\b").expect("BARE_NID_RE"));
 
     let after_labeled = replace_labeled_matches(
         input,
@@ -742,9 +741,7 @@ Catatan Klinis: Pasien Budi Santoso disarankan kontrol ulang 3 bulan.";
             .contains("Test Name: Complete Metabolic & Lipid Panel"));
         assert!(res.scrubbed_text.contains("Jenis Kelamin: Laki-laki"));
         assert!(res.scrubbed_text.contains("Collection Date: 2026-03-10"));
-        assert!(res
-            .scrubbed_text
-            .contains("HbA1c: 7.8% (Ref: 4.0 - 5.6%)"));
+        assert!(res.scrubbed_text.contains("HbA1c: 7.8% (Ref: 4.0 - 5.6%)"));
         assert!(res
             .scrubbed_text
             .contains("LDL Cholesterol: 168 mg/dL (Ref: < 100 mg/dL)"));

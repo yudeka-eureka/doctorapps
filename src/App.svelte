@@ -11,6 +11,7 @@
     getSettings,
     ingestDocument,
     listConversations,
+    listProviderModels,
     previewPii,
     sendHealthMessage,
     subscribeStreamChunks,
@@ -25,6 +26,8 @@
     ExportDoctorBriefResponse,
     ProviderId,
     ProviderStatus,
+    ModelOption,
+    ScrubResult,
   } from './lib/types';
 
   import Sidebar from './lib/components/Sidebar.svelte';
@@ -43,6 +46,7 @@
     termsAcceptedAt: null,
     selectedProvider: 'antigravity',
     piiScrubbingEnabled: true,
+    selectedModels: {},
   });
 
   let settingsLoaded = $state(false);
@@ -50,6 +54,47 @@
   let termsReviewOpen = $state(false);
 
   let providers = $state<ProviderStatus[]>([]);
+
+  /** Picker entries per provider, loaded once per provider from the backend. */
+  let modelOptionsByProvider = $state<Record<string, ModelOption[]>>({});
+  let modelsLoading = $state(false);
+
+  let activeProviderName = $derived(
+    providers.find((p) => p.id === settings.selectedProvider)?.name ?? settings.selectedProvider
+  );
+  let activeModelOptions = $derived(modelOptionsByProvider[settings.selectedProvider] ?? []);
+  let activeModel = $derived(settings.selectedModels?.[settings.selectedProvider] ?? '');
+
+  $effect(() => {
+    const provider = settings.selectedProvider;
+    if (!settingsLoaded || modelOptionsByProvider[provider]) return;
+    modelsLoading = true;
+    listProviderModels(provider)
+      .then((options) => {
+        modelOptionsByProvider = { ...modelOptionsByProvider, [provider]: options };
+      })
+      .catch(() => {
+        modelOptionsByProvider = { ...modelOptionsByProvider, [provider]: [] };
+      })
+      .finally(() => {
+        modelsLoading = false;
+      });
+  });
+
+  async function handleSelectModel(modelId: string) {
+    const provider = settings.selectedProvider;
+    const nextModels = { ...(settings.selectedModels ?? {}) };
+    if (modelId) nextModels[provider] = modelId;
+    else delete nextModels[provider];
+    const updated: AppSettings = { ...settings, selectedModels: nextModels };
+    settings = updated;
+    try {
+      settings = await updateSettings(updated);
+    } catch (err) {
+      errorMessage = err instanceof Error ? err.message : 'Failed to save the selected model.';
+    }
+  }
+
   let checkingProviders = $state(false);
 
   let conversations = $state<ConversationSummary[]>([]);
@@ -59,6 +104,11 @@
 
   let pendingDocs = $state<DocumentAttachment[]>([]);
   let pendingMessage = $state('');
+  // What the user actually typed for the message under review, so Cancel can hand it back.
+  let pendingTyped = $state('');
+  // The backend's own scrub of the pending message: the review dialog shows exactly this.
+  let pendingScrub = $state<ScrubResult | null>(null);
+  let composerDraft = $state('');
   let redactionModalOpen = $state(false);
   let ingestingCount = $state(0);
 
@@ -90,7 +140,7 @@
       errorMessage =
         err instanceof Error
           ? `Backend connection error: ${err.message}`
-          : 'Unable to reach local DoctorApps backend.';
+          : 'Unable to reach the local KonsultasiDokterAI backend.';
     }
 
     refreshProviders();
@@ -123,8 +173,17 @@
 
     bootstrapWorkspace();
 
+    // Below this width the history drawer leaves too little room to read a consultation.
+    const narrowWindow = window.matchMedia('(max-width: 1023px)');
+    const collapseWhenNarrow = () => {
+      if (narrowWindow.matches) sidebarCollapsed = true;
+    };
+    collapseWhenNarrow();
+    narrowWindow.addEventListener('change', collapseWhenNarrow);
+
     return () => {
       unsubscribe();
+      narrowWindow.removeEventListener('change', collapseWhenNarrow);
     };
   });
 
@@ -177,6 +236,8 @@
       conversation = await getConversation(id);
       pendingDocs = [];
       pendingMessage = '';
+      pendingTyped = '';
+      pendingScrub = null;
     } catch (err) {
       errorMessage =
         err instanceof Error ? err.message : 'Failed to open encrypted conversation.';
@@ -188,6 +249,8 @@
     conversation = null;
     pendingDocs = [];
     pendingMessage = '';
+    pendingTyped = '';
+    pendingScrub = null;
     streamingText = '';
     errorMessage = null;
   }
@@ -236,6 +299,9 @@
   }
 
   function handlePreviewRedaction(_doc: DocumentAttachment) {
+    pendingMessage = '';
+    pendingTyped = '';
+    pendingScrub = null;
     redactionModalOpen = true;
   }
 
@@ -253,33 +319,38 @@
     errorMessage = null;
 
     try {
-      if (!conversation) {
-        const created = await createConversation(null);
-        conversation = created;
-        conversations = await listConversations();
-      }
-
       if (settings.piiScrubbingEnabled) {
-        let shouldOpenRedactionModal =
-          pendingDocs.some((d) => d.redactions.length > 0) || pendingDocs.length > 0;
-
-        if (!shouldOpenRedactionModal && promptToSend) {
-          const scrubPreview = await previewPii(promptToSend);
-          shouldOpenRedactionModal = scrubPreview.hasPii;
+        // Every outgoing message is reviewed: automatic detection can miss free-form
+        // names and addresses, so "nothing detected" must not mean "sent unseen".
+        let scrub: ScrubResult | null = null;
+        try {
+          scrub = await previewPii(promptToSend);
+        } catch {
+          scrub = null;
         }
-
-        if (shouldOpenRedactionModal) {
-          pendingMessage = promptToSend;
-          redactionModalOpen = true;
-          return;
-        }
+        pendingScrub = scrub;
+        pendingMessage = promptToSend;
+        pendingTyped = trimmed;
+        redactionModalOpen = true;
+        return;
       }
 
-      await dispatchHealthMessage(promptToSend, null, settings.piiScrubbingEnabled);
+      await dispatchHealthMessage(promptToSend, null, false);
     } catch (err) {
       errorMessage =
         err instanceof Error ? err.message : 'Failed to prepare health consultation.';
     }
+  }
+
+  function handleCancelRedaction() {
+    redactionModalOpen = false;
+    // Hand the unsent question back to the composer instead of discarding it.
+    if (pendingTyped && !composerDraft.trim()) {
+      composerDraft = pendingTyped;
+    }
+    pendingMessage = '';
+    pendingTyped = '';
+    pendingScrub = null;
   }
 
   async function handleConfirmRedactedSend(
@@ -311,6 +382,8 @@
 
       pendingDocs = [];
       pendingMessage = '';
+      pendingTyped = '';
+      pendingScrub = null;
 
       const existingDocIds = new Set(activeConv.documents.map((d) => d.id));
       const optimisticDocs = [
@@ -399,7 +472,7 @@
   }
 </script>
 
-<div class="m3-desktop-shell">
+<div class="m3-desktop-shell" data-tauri-drag-region>
   <!-- Left Pane: M3 Navigation Rail + Collapsible Desktop Drawer -->
   <Sidebar
     {conversations}
@@ -485,6 +558,12 @@
         onRemoveDoc={handleRemoveDoc}
         onPreviewRedaction={handlePreviewRedaction}
         onSend={handleSend}
+        bind:draft={composerDraft}
+        providerName={activeProviderName}
+        modelOptions={activeModelOptions}
+        selectedModel={activeModel}
+        {modelsLoading}
+        onSelectModel={handleSelectModel}
       />
     </div>
 
@@ -604,8 +683,9 @@
   open={redactionModalOpen}
   documents={pendingDocs}
   {pendingMessage}
+  promptScrub={pendingScrub}
   onConfirmSend={handleConfirmRedactedSend}
-  onClose={() => (redactionModalOpen = false)}
+  onClose={handleCancelRedaction}
 />
 
 <TermsGateModal
@@ -674,7 +754,11 @@
             class="md-btn-filled"
             onclick={() => {
               if (exportBriefData) {
-                printDoctorBriefPdf(exportBriefData.title, exportBriefData.markdown);
+                void printDoctorBriefPdf(exportBriefData.title, exportBriefData.markdown).catch(
+                  (err) => {
+                    errorMessage = `Print failed: ${err instanceof Error ? err.message : String(err)}`;
+                  }
+                );
               }
             }}
           >
@@ -698,6 +782,21 @@
     padding-right: 10px;
   }
 
+  /* macOS: the shell shows the window's translucent sidebar material; the canvas stays opaque. */
+  :global(html.tauri-macos) .m3-desktop-shell {
+    background: transparent;
+  }
+
+  :global(html.tauri-macos) .m3-main-canvas {
+    border-radius: 16px;
+    box-shadow:
+      0 0 0 0.5px color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent),
+      0 2px 10px rgba(var(--md-sys-color-shadow-rgb), 0.1);
+    border-color: transparent;
+    /* Content pane uses the window background tone, like the main area of Mail or Notes. */
+    background: var(--md-sys-color-surface);
+  }
+
   .m3-main-canvas {
     flex: 1;
     min-width: 0;
@@ -712,6 +811,8 @@
   }
 
   .m3-error-banner {
+    animation: md-enter-down var(--md-sys-motion-duration-medium4)
+      var(--md-sys-motion-easing-emphasized-decelerate) both;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -807,6 +908,8 @@
      Right Pane: Toggleable M3 Side Sheet (320px, 24px radius)
      ========================================================================== */
   .m3-side-sheet {
+    animation: md-enter-from-right var(--md-sys-motion-duration-long2)
+      var(--md-sys-motion-easing-emphasized-decelerate) both;
     width: 320px;
     flex-shrink: 0;
     margin: 10px 0;
@@ -924,7 +1027,7 @@
     gap: 3px;
     padding: 7px 9px;
     border-radius: var(--md-sys-shape-corner-medium);
-    background: rgba(255, 255, 255, 0.7);
+    background: color-mix(in srgb, var(--md-sys-color-surface-container-lowest) 70%, transparent);
     color: var(--md-sys-color-on-surface);
   }
 
@@ -1039,6 +1142,8 @@
      Doctor Visit Brief M3 Dialog
      ========================================================================== */
   .brief-scrim {
+    animation: md-enter-fade var(--md-sys-motion-duration-medium)
+      var(--md-sys-motion-easing-standard) both;
     position: fixed;
     inset: 0;
     z-index: 960;
@@ -1051,6 +1156,8 @@
   }
 
   .brief-dialog {
+    animation: md-enter-scale var(--md-sys-motion-duration-medium4)
+      var(--md-sys-motion-easing-emphasized-decelerate) both;
     width: 100%;
     max-width: 740px;
     max-height: 86vh;
@@ -1117,9 +1224,16 @@
     flex-wrap: wrap;
   }
 
-  @media (max-width: 1120px) {
+  /* Below 1200px there is no room for a third column: the sheet floats over the canvas. */
+  @media (max-width: 1199px) {
     .m3-side-sheet {
-      width: 280px;
+      position: fixed;
+      top: 0;
+      right: 10px;
+      bottom: 0;
+      z-index: 900;
+      width: min(320px, calc(100vw - 108px));
+      box-shadow: var(--md-sys-elevation-3);
     }
   }
 </style>

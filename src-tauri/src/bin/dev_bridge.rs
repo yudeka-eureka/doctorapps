@@ -142,6 +142,20 @@ async fn handle_check_providers(
     Ok(Json(state.app.check_providers_core().await?))
 }
 
+#[derive(Deserialize)]
+struct ListProviderModelsReq {
+    provider: ProviderId,
+}
+
+async fn handle_list_provider_models(
+    State(state): State<BridgeState>,
+    Json(req): Json<ListProviderModelsReq>,
+) -> ApiResult<Vec<doctorapps_lib::models::ModelOption>> {
+    Ok(Json(
+        state.app.list_provider_models_core(req.provider).await?,
+    ))
+}
+
 async fn handle_list_conversations(
     State(state): State<BridgeState>,
 ) -> ApiResult<Vec<doctorapps_lib::models::ConversationSummary>> {
@@ -221,7 +235,9 @@ async fn handle_export_doctor_brief(
     State(state): State<BridgeState>,
     Json(req): Json<ExportDoctorBriefReq>,
 ) -> ApiResult<serde_json::Value> {
-    Ok(Json(state.app.export_doctor_brief_core(&req.conversation_id)?))
+    Ok(Json(
+        state.app.export_doctor_brief_core(&req.conversation_id)?,
+    ))
 }
 
 async fn handle_sse_events(
@@ -265,7 +281,10 @@ fn build_cors_layer() -> CorsLayer {
 async fn main() {
     let data_dir = resolve_app_data_dir();
     let app_state = AppState::init_at(&data_dir).unwrap_or_else(|err| {
-        eprintln!("Failed to initialize DoctorApps database in {:?}: {}", data_dir, err);
+        eprintln!(
+            "Failed to initialize DoctorApps database in {:?}: {}",
+            data_dir, err
+        );
         std::process::exit(1);
     });
 
@@ -282,6 +301,10 @@ async fn main() {
         .route("/api/accept_terms", post(handle_accept_terms))
         .route("/api/update_settings", post(handle_update_settings))
         .route("/api/check_providers", post(handle_check_providers))
+        .route(
+            "/api/list_provider_models",
+            post(handle_list_provider_models),
+        )
         .route("/api/list_conversations", post(handle_list_conversations))
         .route("/api/create_conversation", post(handle_create_conversation))
         .route("/api/get_conversation", post(handle_get_conversation))
