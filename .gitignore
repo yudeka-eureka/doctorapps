@@ -1,0 +1,30 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+dist-ssr/
+src-tauri/target/
+src-tauri/gen/
+
+# Local runtime & encrypted database artifacts
+.doctorapps/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+master.key
+
+# Logs & temporary files
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Editor & OS metadata
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo

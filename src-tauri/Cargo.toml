@@ -1,0 +1,51 @@
+[package]
+name = "doctorapps"
+version = "0.1.0"
+description = "Private Health Q&A & Lab Document Analyzer"
+authors = ["DoctorApps Team"]
+edition = "2021"
+default-run = "doctorapps"
+
+[lib]
+name = "doctorapps_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "doctorapps"
+path = "src/main.rs"
+
+[[bin]]
+name = "dev_bridge"
+path = "src/bin/dev_bridge.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+aes-gcm = "0.10"
+rand = "0.8"
+base64 = "0.22"
+sha2 = "0.10"
+regex = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+lopdf = "0.34"
+pdf-extract = "0.7"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+quick-xml = "0.37"
+axum = "0.7"
+tower-http = { version = "0.6", features = ["cors"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures-util = "0.3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"
+panic = "abort"

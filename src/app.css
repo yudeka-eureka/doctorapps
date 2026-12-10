@@ -1,0 +1,418 @@
+:root {
+  /* ==========================================================================
+     Material Design 3 (M3) Tonal Color System — Clinical Teal Seed (#006A6A)
+     Zero external network dependencies (PRD 4.4 Zero Telemetry)
+     ========================================================================== */
+
+  /* Primary (Clinical Teal) */
+  --md-sys-color-primary: #006a6a;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #9cf1f0;
+  --md-sys-color-on-primary-container: #002020;
+
+  /* Secondary (Calm Clinical Slate-Teal) */
+  --md-sys-color-secondary: #4a6363;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #cce8e7;
+  --md-sys-color-on-secondary-container: #051f1f;
+
+  /* Tertiary (Clinical Evidence / Peer-Reviewed Indigo-Blue) */
+  --md-sys-color-tertiary: #4b607c;
+  --md-sys-color-on-tertiary: #ffffff;
+  --md-sys-color-tertiary-container: #d3e4ff;
+  --md-sys-color-on-tertiary-container: #041c35;
+
+  /* Error / Clinical Alert */
+  --md-sys-color-error: #ba1a1a;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #ffdad6;
+  --md-sys-color-on-error-container: #410002;
+
+  /* Warning / Caution Tonal Role */
+  --md-sys-color-warning: #9a4d00;
+  --md-sys-color-warning-container: #ffedd5;
+  --md-sys-color-on-warning-container: #5c2800;
+
+  /* Success / Verified Tonal Role */
+  --md-sys-color-success: #0b6e4f;
+  --md-sys-color-success-container: #d1fae5;
+  --md-sys-color-on-success-container: #042f22;
+
+  /* M3 Surface Container Hierarchy (Essential for M3 Desktop Framing) */
+  --md-sys-color-surface: #f4fbf9;
+  --md-sys-color-surface-dim: #d5dbd9;
+  --md-sys-color-surface-bright: #f4fbf9;
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: #eff5f4;
+  --md-sys-color-surface-container: #e9efee;
+  --md-sys-color-surface-container-high: #e3e9e8;
+  --md-sys-color-surface-container-highest: #dde4e3;
+
+  /* On-Surface & Outlines */
+  --md-sys-color-on-surface: #161d1d;
+  --md-sys-color-on-surface-variant: #3f4948;
+  --md-sys-color-outline: #6f7979;
+  --md-sys-color-outline-variant: #bec9c8;
+  --md-sys-color-scrim: rgba(22, 29, 29, 0.44);
+
+  /* State Layer Opacities (M3) */
+  --md-sys-state-hover-opacity: 0.08;
+  --md-sys-state-focus-opacity: 0.12;
+  --md-sys-state-pressed-opacity: 0.12;
+
+  /* M3 Shape Tokens */
+  --md-sys-shape-corner-extra-small: 4px;
+  --md-sys-shape-corner-small: 8px;
+  --md-sys-shape-corner-medium: 12px;
+  --md-sys-shape-corner-large: 16px;
+  --md-sys-shape-corner-extra-large: 28px;
+  --md-sys-shape-corner-full: 9999px;
+
+  /* M3 Elevation Levels */
+  --md-sys-elevation-1: 0 1px 2px rgba(22, 29, 29, 0.06), 0 1px 3px 1px rgba(22, 29, 29, 0.04);
+  --md-sys-elevation-2: 0 2px 6px 2px rgba(22, 29, 29, 0.07), 0 1px 2px rgba(22, 29, 29, 0.05);
+  --md-sys-elevation-3: 0 6px 16px 4px rgba(22, 29, 29, 0.1), 0 2px 6px rgba(22, 29, 29, 0.06);
+
+  /* M3 Typography — Crisp Local System Stack (Zero External Font CDNs) */
+  --md-sys-typescale-font: 'SF Pro Text', 'Roboto', 'Segoe UI', system-ui, -apple-system,
+    BlinkMacSystemFont, sans-serif;
+  --font-sans: var(--md-sys-typescale-font);
+  --font-mono: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* M3 Motion */
+  --md-sys-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --md-sys-motion-duration-short: 150ms;
+  --md-sys-motion-duration-medium: 240ms;
+
+  /* ==========================================================================
+     Compatibility Aliases (mapped cleanly to M3 tokens)
+     ========================================================================== */
+  --bg-app: var(--md-sys-color-surface-container-low);
+  --bg-sidebar: var(--md-sys-color-surface-container-low);
+  --bg-surface: var(--md-sys-color-surface-container-lowest);
+  --bg-surface-hover: var(--md-sys-color-surface-container-low);
+  --bg-surface-subtle: var(--md-sys-color-surface-container);
+  --bg-glass: rgba(244, 251, 249, 0.92);
+
+  --text-primary: var(--md-sys-color-on-surface);
+  --text-secondary: var(--md-sys-color-on-surface-variant);
+  --text-muted: var(--md-sys-color-outline);
+  --text-on-accent: var(--md-sys-color-on-primary);
+
+  --border-subtle: var(--md-sys-color-outline-variant);
+  --border-default: var(--md-sys-color-outline);
+  --border-focus: var(--md-sys-color-primary);
+
+  --teal-50: #e6f7f6;
+  --teal-100: var(--md-sys-color-secondary-container);
+  --teal-200: var(--md-sys-color-primary-container);
+  --teal-500: #008282;
+  --teal-600: var(--md-sys-color-primary);
+  --teal-700: #004f4f;
+  --teal-800: var(--md-sys-color-on-primary-container);
+
+  --emerald-50: var(--md-sys-color-success-container);
+  --emerald-100: #a7f3d0;
+  --emerald-600: var(--md-sys-color-success);
+  --emerald-700: var(--md-sys-color-on-success-container);
+
+  --amber-50: var(--md-sys-color-warning-container);
+  --amber-100: #fed7aa;
+  --amber-500: #d97706;
+  --amber-600: var(--md-sys-color-warning);
+  --amber-700: var(--md-sys-color-on-warning-container);
+
+  --red-50: var(--md-sys-color-error-container);
+  --red-100: #ffb4ab;
+  --red-600: var(--md-sys-color-error);
+  --red-700: var(--md-sys-color-on-error-container);
+
+  --shadow-xs: var(--md-sys-elevation-1);
+  --shadow-sm: var(--md-sys-elevation-1);
+  --shadow-md: var(--md-sys-elevation-2);
+  --shadow-lg: var(--md-sys-elevation-3);
+
+  --radius-sm: var(--md-sys-shape-corner-small);
+  --radius-md: var(--md-sys-shape-corner-medium);
+  --radius-lg: var(--md-sys-shape-corner-large);
+  --radius-xl: var(--md-sys-shape-corner-extra-large);
+  --radius-pill: var(--md-sys-shape-corner-full);
+
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--md-sys-typescale-font);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#app {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+/* ============================================================================
+   Material Design 3 Reusable Button & State Layer Utilities
+   ============================================================================ */
+
+.md-state-layer {
+  position: relative;
+  overflow: hidden;
+  transition:
+    background-color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard),
+    box-shadow var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard),
+    border-color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard),
+    color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard);
+}
+
+.md-btn-filled {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 22px;
+  border-radius: var(--md-sys-shape-corner-full);
+  border: none;
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition:
+    background-color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard),
+    box-shadow var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard),
+    opacity var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard);
+}
+
+.md-btn-filled:hover:not(:disabled) {
+  background: #005858;
+  box-shadow: var(--md-sys-elevation-1);
+}
+
+.md-btn-filled:disabled {
+  background: rgba(22, 29, 29, 0.12);
+  color: rgba(22, 29, 29, 0.38);
+  box-shadow: none;
+}
+
+.md-btn-tonal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 20px;
+  border-radius: var(--md-sys-shape-corner-full);
+  border: none;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition:
+    background-color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard),
+    box-shadow var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard);
+}
+
+.md-btn-tonal:hover:not(:disabled) {
+  background: #bfdedd;
+  box-shadow: var(--md-sys-elevation-1);
+}
+
+.md-btn-tonal:disabled {
+  opacity: 0.45;
+}
+
+.md-btn-outlined {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 20px;
+  border-radius: var(--md-sys-shape-corner-full);
+  border: 1px solid var(--md-sys-color-outline);
+  background: transparent;
+  color: var(--md-sys-color-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition:
+    background-color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard),
+    border-color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard);
+}
+
+.md-btn-outlined:hover:not(:disabled) {
+  background: rgba(0, 106, 106, 0.08);
+}
+
+.md-btn-text {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--md-sys-shape-corner-full);
+  border: none;
+  background: transparent;
+  color: var(--md-sys-color-primary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  transition: background-color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard);
+}
+
+.md-btn-text:hover:not(:disabled) {
+  background: rgba(0, 106, 106, 0.08);
+}
+
+.md-fab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 56px;
+  height: 56px;
+  border-radius: var(--md-sys-shape-corner-large);
+  border: none;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  box-shadow: var(--md-sys-elevation-1);
+  transition:
+    background-color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard),
+    box-shadow var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard),
+    transform var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard);
+}
+
+.md-fab:hover:not(:disabled) {
+  background: #89e7e6;
+  box-shadow: var(--md-sys-elevation-2);
+}
+
+.md-fab:disabled {
+  opacity: 0.48;
+  box-shadow: none;
+}
+
+.md-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--md-sys-shape-corner-full);
+  border: none;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  transition:
+    background-color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard),
+    color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard);
+}
+
+.md-icon-btn:hover:not(:disabled) {
+  background: rgba(22, 29, 29, 0.08);
+  color: var(--md-sys-color-on-surface);
+}
+
+/* Crisp M3 scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(63, 73, 72, 0.22);
+  border-radius: var(--md-sys-shape-corner-full);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(63, 73, 72, 0.4);
+}
+
+/* Shared Clinical Markdown & Biomarker Table Helpers */
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+}
+
+/* Global helper badge classes for clinical markdown renderers (M3 Tonal Roles) */
+.clinical-badge,
+.badge-high,
+.badge-low,
+.badge-critical,
+.badge-normal {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--md-sys-shape-corner-full);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+  line-height: 1.4;
+}
+
+.badge-high,
+.badge-critical {
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+
+.badge-low {
+  background: var(--md-sys-color-warning-container);
+  color: var(--md-sys-color-on-warning-container);
+}
+
+.badge-normal {
+  background: var(--md-sys-color-success-container);
+  color: var(--md-sys-color-on-success-container);
+}
