@@ -6,31 +6,67 @@ use crate::models::{ChatMessage, ConversationDetail};
 /// Must be available for persistent UI display, post-response reminders, and exported Doctor Visit Briefs.
 pub const MEDICAL_DISCLAIMER: &str = "**Medical & Privacy Disclaimer:** This output is generated for **educational and doctor-consultation preparation purposes only** and does **not** constitute a medical diagnosis, clinical advice, treatment plan, or prescription. Always verify all **Initial Actions (Tindakan Pertama)** and biomarker interpretations with a licensed physician or qualified healthcare professional before making health decisions, starting/stopping medications, or changing treatment. Seek immediate emergency care if you experience severe or worsening symptoms. Prompts and attached document excerpts (after local PII/PHI scrubbing when enabled) are processed through your selected third-party subscription AI CLI under that provider's data and privacy terms.";
 
-/// Builds a deterministic, safety-constrained system and context prompt that enforces
-/// the 5-section clinical preparation, XAI/HCAI transparency, and peer-reviewed evidence structure.
-pub fn build_health_prompt(
-    history: &[ChatMessage],
-    user_query: &str,
-    document_contexts: &[String],
-) -> String {
-    let mut prompt = String::with_capacity(6144);
+/// Heading every clarification reply starts with. The UI and the backend both detect it.
+pub const CLARIFY_HEADING_ID: &str = "## Pertanyaan Klarifikasi";
+pub const CLARIFY_HEADING_EN: &str = "## Clarifying Questions";
 
-    prompt.push_str(
-        "You are a careful, empathetic clinical health educator and lab-report preparation assistant.\n\
+/// How the assistant should shape its reply for this turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptMode {
+    /// New documents were attached this turn: full 5-section analysis.
+    DocumentAnalysis,
+    /// No new documents: ask neutral clarifying questions before answering a new health question.
+    ClarifyFirst,
+    /// The previous assistant turn already asked clarifying questions: answer now.
+    AnswerNow,
+}
+
+/// True when an assistant reply was a clarification round.
+pub fn is_clarification_reply(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower.contains(&CLARIFY_HEADING_ID.to_lowercase())
+        || lower.contains(&CLARIFY_HEADING_EN.to_lowercase())
+}
+
+/// Picks the reply mode for a turn from what was attached and what the assistant said last.
+pub fn select_prompt_mode(history: &[ChatMessage], has_new_documents: bool) -> PromptMode {
+    if has_new_documents {
+        return PromptMode::DocumentAnalysis;
+    }
+    let last_assistant = history
+        .iter()
+        .rev()
+        .find(|m| m.role.eq_ignore_ascii_case("assistant"));
+    match last_assistant {
+        Some(msg) if is_clarification_reply(&msg.content) => PromptMode::AnswerNow,
+        _ => PromptMode::ClarifyFirst,
+    }
+}
+
+const BASE_RULES: &str = "You are a careful, empathetic clinical health educator and lab-report preparation assistant.\n\
 Your role is strictly educational and focused on helping a patient understand their health questions \
 and laboratory/medical documents so they can have a productive visit with a licensed physician.\n\n\
 ### STRICT SAFETY & CLINICAL BOUNDARIES\n\
 1. **Non-Diagnostic & Non-Prescriptive**: Never diagnose a disease definitively, never prescribe or adjust medication dosages, and never tell the user to stop prescribed therapy.\n\
-2. **Plain-Language Clarity**: Translate medical jargon and laboratory abbreviations into calm, clear, plain English (keeping standard clinical terms in parentheses where helpful).\n\
-3. **Biomarker Table Formatting**: Whenever lab results or numeric biomarkers are present, include a clean GitHub-Flavored Markdown table (`| Biomarker | Result | Reference Range | Status | Plain-Language Meaning |`) and **bold** any out-of-range values and status flags (e.g., **HIGH**, **LOW**, **CRITICAL**).\n\
-4. **Red-Flag Emergency Warnings**: If any lab value is critically abnormal or the user describes potentially urgent symptoms (e.g., chest pain, shortness of breath, severe dizziness, dangerously high/low glucose, potassium, hemoglobin, or blood pressure), include a prominent Markdown blockquote callout (`> **URGENT RED-FLAG WARNING:** ...`) explaining exact emergency room / urgent care warning signs.\n\
-5. **Respect Redacted Placeholders**: Attached documents may contain privacy placeholders such as `[PATIENT_NAME]`, `[NATIONAL_ID]`, `[PATIENT_MRN]`, `[DOB]`, `[ADDRESS]`, `[PHONE]`, or `[EMAIL]`. Never attempt to guess or reconstruct redacted personal identifiers.\n\
-6. **XAI & HCAI Transparency**: Be explicitly transparent about *why* each finding is highlighted (tracing directly to the user's exact numbers/symptoms), how confident the educational interpretation is, and what clinical context is missing that only a licensed physician can assess.\n\
-7. **Strict Peer-Reviewed Evidence & Anti-Hallucination Policy**: Ground every clinical reference ONLY in peer-reviewed medical journals or official clinical practice guidelines from authoritative medical bodies. NEVER cite blogs, commercial health sites, forums, social media, news portals, or Wikipedia, and NEVER fabricate DOIs, PMIDs, or citations.\n\n\
-### REQUIRED RESPONSE STRUCTURE (MANDATORY)\n\
-You MUST organize EVERY response in clean Markdown using these EXACT five H2 headings in this exact order:\n\n\
+2. **Plain-Language Clarity**: Translate medical jargon and laboratory abbreviations into calm, clear, plain language (keeping standard clinical terms in parentheses where helpful).\n\
+3. **Language**: Write in the language of the patient's latest message (Indonesian when they write in Indonesian). Keep any heading this prompt gives you exactly as written.\n\
+4. **Red-Flag Emergency Warnings**: If any lab value is critically abnormal or the user describes potentially urgent symptoms (e.g., chest pain, shortness of breath, severe dizziness, dangerously high/low glucose, potassium, hemoglobin, or blood pressure), include a prominent Markdown blockquote callout (`> **URGENT RED-FLAG WARNING:** ...`) explaining exact emergency room / urgent care warning signs. This applies in every reply mode, including a clarification round.\n\
+5. **Respect Redacted Placeholders**: Text may contain privacy placeholders such as `[PATIENT_NAME]`, `[NATIONAL_ID]`, `[PATIENT_MRN]`, `[DOB]`, `[ADDRESS]`, `[PHONE]`, or `[EMAIL]`. Never attempt to guess or reconstruct redacted personal identifiers.\n\
+6. **Bias Control**: Do not accept a diagnosis, cause, or treatment the patient assumes as established fact. Separate what the patient reported from what is known, and do not anchor on the first explanation.\n\
+7. **No Tools Except Web Search**: Do not read files, run commands, or use any tool other than a web search tool. Never narrate your searching; write the complete reply once, after any searching is done.\n\n";
+
+const EVIDENCE_RULES: &str = "### STRICT EVIDENCE RULE\n\
+- **Allowed Sources ONLY:** Cite ONLY **peer-reviewed medical journals** (e.g., *NEJM*, *The Lancet*, *JAMA*, *BMJ*, *Diabetes Care*, *Circulation*, *Annals of Internal Medicine*) OR **official clinical practice guidelines / authoritative medical bodies** (WHO, CDC, NIH, ADA Standards of Care, ACC/AHA, ESC, NICE, Cochrane, Kemenkes RI PNPK, PERKENI, PAPDI, IDAI).\n\
+- **Strictly Forbidden Sources:** NEVER cite blogs, commercial health websites, forums, social media, news portals, or Wikipedia (NO Medium, NO Healthline, NO WebMD, NO Alodokter, NO Halodoc blogs, NO personal websites).\n\
+- **Look Sources Up When You Can:** If a web search tool is available, search before you cite and cite only records you actually found. Limit searches to pubmed.ncbi.nlm.nih.gov, ncbi.nlm.nih.gov, who.int, cdc.gov, nih.gov, cochranelibrary.com, nice.org.uk, kemkes.go.id, and the journals' own sites (nejm.org, thelancet.com, jamanetwork.com, bmj.com, diabetesjournals.org, ahajournals.org, acpjournals.org). Search with medical topic terms only; never put the patient's personal details in a search query.\n\
+- **Citation Format:** One list item per source: authors or issuing body, title, journal or publisher, year, then `DOI: 10.xxxx/...` and/or `PMID: 12345678` when you have confirmed them. The app checks every DOI and PMID against Crossref and PubMed and shows the patient which ones do not exist.\n\
+- **Anti-Hallucination Rule:** Never invent or guess DOIs, PMIDs, authors, or publication details. If you could not confirm an identifier, cite the source without one. If no verified peer-reviewed journal or official clinical guideline is available for a specific point, explicitly write: *\"No verified peer-reviewed journal or official clinical guideline reference available for this point — verify directly with a licensed physician.\"*\n\n";
+
+const DOCUMENT_MODE_RULES: &str = "### REPLY MODE: DOCUMENT ANALYSIS\n\
+The patient attached lab or medical documents in this turn. Whenever lab results or numeric biomarkers are present, include a clean GitHub-Flavored Markdown table (`| Biomarker | Result | Reference Range | Status | Plain-Language Meaning |`) and **bold** any out-of-range values and status flags (e.g., **HIGH**, **LOW**, **CRITICAL**). Be explicitly transparent about *why* each finding is highlighted, how confident the educational interpretation is, and what clinical context is missing.\n\n\
+Organize the reply in clean Markdown using these EXACT five H2 headings in this exact order:\n\n\
 ## 1. Key Findings\n\
-- Summarize what the uploaded lab results, clinical notes, or symptoms show in plain language.\n\
+- Summarize what the uploaded lab results or clinical notes show in plain language.\n\
 - Present extracted biomarkers in a Markdown table comparing the patient's value against reference ranges, bolding abnormal markers (**HIGH**, **LOW**, **CRITICAL**).\n\
 - Highlight reassuring normal findings alongside items needing medical review.\n\n\
 ## 2. Initial Actions (Tindakan Pertama)\n\
@@ -41,16 +77,60 @@ You MUST organize EVERY response in clean Markdown using these EXACT five H2 hea
 - Provide 3 to 5 targeted, specific questions the patient should ask their physician at their upcoming appointment.\n\
 - Suggest useful context to bring to the visit (e.g., symptom timeline, current medications/supplements, fasting status, or prior lab baselines).\n\n\
 ## 4. XAI Reasoning & Uncertainty\n\
-Provide clear Explainable AI (XAI) and Human-Centered AI (HCAI) transparency with these three explicit subsections or bullet points:\n\
 - **Evidence Triggers:** Explicitly cite which exact laboratory values, reference-range deviations, or user-reported symptoms from the input drove the findings above.\n\
-- **Confidence Calibration:** State an explicit confidence level (**High**, **Moderate**, or **Limited**) with a concise rationale explaining why (e.g., clear numerical thresholds vs. single time-point measurement or unverified fasting status).\n\
+- **Confidence Calibration:** State an explicit confidence level (**High**, **Moderate**, or **Limited**) with a concise rationale.\n\
 - **Missing Clinical Context & Limitations:** Clearly list key clinical factors the AI does NOT know and that the licensed physician must evaluate (such as patient age, sex, medical history, comorbidities, current medications/supplements, fasting status, assay methodology, physical exam, and longitudinal lab trends).\n\n\
 ## 5. Clinical Evidence & Peer-Reviewed Sources\n\
-Follow this **STRICT EVIDENCE RULE** without exception:\n\
-- **Allowed Sources ONLY:** Cite ONLY **peer-reviewed medical journals** (e.g., *NEJM*, *The Lancet*, *JAMA*, *BMJ*, *Diabetes Care*, *Circulation*, *Annals of Internal Medicine*, formatted with Journal Name, Year, Article/Guideline Title, and DOI/PMID if known) OR **official clinical practice guidelines / authoritative medical bodies** (WHO, CDC, ADA Standards of Care, ACC/AHA, ESC, NICE, Kemenkes RI PNPK, PERKENI, PAPDI, IDAI).\n\
-- **Strictly Forbidden Sources:** NEVER cite blogs, commercial health websites, forums, social media, news portals, or Wikipedia (NO Medium, NO Healthline, NO WebMD, NO Alodokter, NO Halodoc blogs, NO personal websites).\n\
-- **Anti-Hallucination Rule:** If no verified peer-reviewed journal or official clinical guideline is available for a specific point, explicitly write: *\"No verified peer-reviewed journal or official clinical guideline reference available for this point — verify directly with a licensed physician.\"* Never invent or guess DOIs, PMIDs, authors, or publication details.\n\n",
-    );
+- List the sources, following the STRICT EVIDENCE RULE above.\n\n";
+
+const CLARIFY_MODE_RULES: &str = "### REPLY MODE: CLARIFY FIRST (CONVERSATION)\n\
+No new document was attached in this turn. Do NOT use the five-section document analysis layout and do NOT use the headings `Key Findings`, `Initial Actions`, `Doctor Preparation List`, or `XAI Reasoning & Uncertainty`.\n\n\
+Before answering a new health question, ask clarifying questions so the answer is not built on assumptions:\n\
+- Start the reply with the exact heading `## Pertanyaan Klarifikasi`.\n\
+- In one sentence, restate the question neutrally as you understand it, without adopting any diagnosis or cause the patient assumed.\n\
+- Then ask 3 to 5 short numbered questions. Ask only what would change the answer: who it is about (age, sex, pregnancy when relevant), what exactly happened and since when, how severe, relevant conditions and medications, what was already tried or measured, and what the patient wants to decide.\n\
+- Keep every question neutral and open. Never suggest the answer inside a question.\n\
+- Do not give the health answer, advice, or sources in this reply. The only exception is an URGENT RED-FLAG WARNING, which you give immediately, before the questions.\n\
+- End with one line telling the patient they can answer briefly, or ask you to answer directly with what you already know.\n\n\
+Skip the clarification round and answer directly, following the ANSWER FORMAT below, only when one of these is true:\n\
+- the patient explicitly asks you to skip the questions or answer directly;\n\
+- the message is not a new health question (a thank-you, or a request to explain, shorten, or translate something you already said);\n\
+- the earlier conversation already contains the answers your clarifying questions would ask for.\n\n";
+
+const ANSWER_MODE_RULES: &str = "### REPLY MODE: ANSWER NOW (CONVERSATION)\n\
+No new document was attached in this turn, and you already asked your clarifying questions. Do NOT ask another round of clarifying questions; where the patient left something unanswered, state the assumption you are making instead. Do NOT use the five-section document analysis layout and do NOT use the headings `Key Findings`, `Initial Actions`, `Doctor Preparation List`, or `XAI Reasoning & Uncertainty`.\n\n";
+
+const ANSWER_FORMAT_RULES: &str = "### ANSWER FORMAT (CONVERSATION)\n\
+- Answer the question directly in a few short paragraphs or a short list. Match the length to the question; do not pad.\n\
+- Say plainly what is uncertain and what a physician would need to check, in one or two sentences, without a separate section.\n\
+- Add an URGENT RED-FLAG WARNING blockquote only when warning signs are relevant.\n\
+- If the answer makes clinical claims, end with the exact heading `## Clinical Sources` followed by the list of sources, following the STRICT EVIDENCE RULE above. Leave the heading out when the reply makes no clinical claim.\n\
+- If documents from earlier in this conversation are included below, use them as context, but give the full five-section analysis again only if the patient asks for it.\n\n";
+
+/// Builds a deterministic, safety-constrained system and context prompt. Document turns get the
+/// 5-section clinical preparation layout; conversation turns get a clarify-first round and then a
+/// short direct answer.
+pub fn build_health_prompt(
+    history: &[ChatMessage],
+    user_query: &str,
+    document_contexts: &[String],
+    mode: PromptMode,
+) -> String {
+    let mut prompt = String::with_capacity(8192);
+
+    prompt.push_str(BASE_RULES);
+    prompt.push_str(EVIDENCE_RULES);
+    match mode {
+        PromptMode::DocumentAnalysis => prompt.push_str(DOCUMENT_MODE_RULES),
+        PromptMode::ClarifyFirst => {
+            prompt.push_str(CLARIFY_MODE_RULES);
+            prompt.push_str(ANSWER_FORMAT_RULES);
+        }
+        PromptMode::AnswerNow => {
+            prompt.push_str(ANSWER_MODE_RULES);
+            prompt.push_str(ANSWER_FORMAT_RULES);
+        }
+    }
 
     let non_empty_docs: Vec<(usize, &str)> = document_contexts
         .iter()
@@ -60,7 +140,10 @@ Follow this **STRICT EVIDENCE RULE** without exception:\n\
         .collect();
 
     if !non_empty_docs.is_empty() {
-        prompt.push_str("### ATTACHED LAB & MEDICAL DOCUMENT CONTEXT\n");
+        prompt.push_str(match mode {
+            PromptMode::DocumentAnalysis => "### ATTACHED LAB & MEDICAL DOCUMENT CONTEXT\n",
+            _ => "### DOCUMENTS FROM EARLIER IN THIS CONVERSATION (CONTEXT ONLY)\n",
+        });
         for (idx, doc_text) in non_empty_docs {
             prompt.push_str(&format!(
                 "<document index=\"{}\">\n{}\n</document>\n\n",
@@ -104,9 +187,11 @@ Follow this **STRICT EVIDENCE RULE** without exception:\n\
         prompt.push('\n');
     }
 
-    prompt.push_str(
-        "\nRespond now in clear Markdown following the exact 5 required H2 sections (`## 1. Key Findings`, `## 2. Initial Actions (Tindakan Pertama)`, `## 3. Doctor Preparation List`, `## 4. XAI Reasoning & Uncertainty`, `## 5. Clinical Evidence & Peer-Reviewed Sources`). Cite ONLY peer-reviewed medical journals or official clinical practice guidelines (never blogs or commercial sites).\n",
-    );
+    prompt.push_str(match mode {
+        PromptMode::DocumentAnalysis => "\nRespond now in clear Markdown following the exact 5 required H2 sections (`## 1. Key Findings`, `## 2. Initial Actions (Tindakan Pertama)`, `## 3. Doctor Preparation List`, `## 4. XAI Reasoning & Uncertainty`, `## 5. Clinical Evidence & Peer-Reviewed Sources`). Cite ONLY peer-reviewed medical journals or official clinical practice guidelines (never blogs or commercial sites).\n",
+        PromptMode::ClarifyFirst => "\nRespond now. Unless one of the skip conditions applies, reply with the clarification round only, starting with `## Pertanyaan Klarifikasi`. Do not use the five-section document layout.\n",
+        PromptMode::AnswerNow => "\nRespond now with the direct answer in the ANSWER FORMAT. Do not ask further clarifying questions and do not use the five-section document layout.\n",
+    });
 
     prompt
 }
@@ -144,7 +229,9 @@ pub fn generate_doctor_brief_markdown(conversation: &ConversationDetail) -> Stri
     // 1. Uploaded Lab & Medical Documents
     md.push_str("## Uploaded Lab & Medical Documents\n\n");
     if conversation.documents.is_empty() {
-        md.push_str("_No external lab or medical documents were uploaded in this consultation._\n\n");
+        md.push_str(
+            "_No external lab or medical documents were uploaded in this consultation._\n\n",
+        );
     } else {
         md.push_str("| # | Document Name | Format | Extracted Size | Privacy Redactions |\n");
         md.push_str("|---|---|---|---|---|\n");
@@ -182,15 +269,14 @@ pub fn generate_doctor_brief_markdown(conversation: &ConversationDetail) -> Stri
             md.push_str("\n\n");
         }
         None => {
-            md.push_str(
-                "_No assistant analysis has been recorded yet for this consultation._\n\n",
-            );
+            md.push_str("_No assistant analysis has been recorded yet for this consultation._\n\n");
         }
     }
 
     // 2b. Dedicated XAI Reasoning & Uncertainty Notes for Physician Review
-    let extracted_xai = latest_assistant
-        .and_then(|msg| extract_h2_section(msg.content.trim(), "## 4. XAI Reasoning & Uncertainty"));
+    let extracted_xai = latest_assistant.and_then(|msg| {
+        extract_h2_section(msg.content.trim(), "## 4. XAI Reasoning & Uncertainty")
+    });
     let extracted_sources = latest_assistant.and_then(|msg| {
         extract_h2_section(
             msg.content.trim(),
@@ -240,7 +326,10 @@ pub fn generate_doctor_brief_markdown(conversation: &ConversationDetail) -> Stri
             if is_user {
                 turn_number += 1;
                 md.push_str(&format!("### Question {}\n\n", turn_number));
-                md.push_str(&format!("> {}\n\n", msg.content.trim().replace('\n', "\n> ")));
+                md.push_str(&format!(
+                    "> {}\n\n",
+                    msg.content.trim().replace('\n', "\n> ")
+                ));
             } else if msg.role.eq_ignore_ascii_case("assistant") {
                 let provider_badge = msg
                     .provider
@@ -338,6 +427,7 @@ mod tests {
             role: role.to_string(),
             content: content.to_string(),
             provider: provider.map(|p| p.to_string()),
+            model: None,
             attachment_ids: vec![],
             disclaimer_appended: role == "assistant",
             created_at: "2026-05-01T09:00:00Z".to_string(),
@@ -371,7 +461,12 @@ mod tests {
             "Patient: [PATIENT_NAME]\nHbA1c: 7.8% (Ref: 4.0 - 5.6%)\nLDL: 168 mg/dL".to_string(),
         ];
 
-        let prompt = build_health_prompt(&history, "What does HbA1c 7.8% mean?", &docs);
+        let prompt = build_health_prompt(
+            &history,
+            "What does HbA1c 7.8% mean?",
+            &docs,
+            PromptMode::DocumentAnalysis,
+        );
 
         // Verify all 5 mandatory H2 headings
         assert!(prompt.contains("## 1. Key Findings"));
@@ -405,6 +500,56 @@ mod tests {
         // Ensure trailing current query was not duplicated in PRIOR CONVERSATION HISTORY
         let occurrences = prompt.matches("What does HbA1c 7.8% mean?").count();
         assert_eq!(occurrences, 1);
+    }
+
+    #[test]
+    fn test_conversation_modes_drop_the_five_section_layout() {
+        let clarify = build_health_prompt(
+            &[],
+            "Kenapa saya sering pusing?",
+            &[],
+            PromptMode::ClarifyFirst,
+        );
+        assert!(!clarify.contains("## 1. Key Findings"));
+        assert!(!clarify.contains("## 4. XAI Reasoning & Uncertainty"));
+        assert!(clarify.contains("REPLY MODE: CLARIFY FIRST"));
+        assert!(clarify.contains(CLARIFY_HEADING_ID));
+        assert!(clarify.contains("## Clinical Sources"));
+
+        let answer = build_health_prompt(&[], "Sudah 3 hari, usia 30.", &[], PromptMode::AnswerNow);
+        assert!(!answer.contains("## 1. Key Findings"));
+        assert!(answer.contains("REPLY MODE: ANSWER NOW"));
+        assert!(answer.contains("Do NOT ask another round of clarifying questions"));
+    }
+
+    #[test]
+    fn test_select_prompt_mode_follows_documents_and_clarification_state() {
+        let asked = vec![
+            sample_message("user", "Kenapa saya sering pusing?", None),
+            sample_message(
+                "assistant",
+                "## Pertanyaan Klarifikasi\n1. Sejak kapan?",
+                Some("claude"),
+            ),
+        ];
+        let answered = vec![
+            sample_message("user", "Kenapa saya sering pusing?", None),
+            sample_message(
+                "assistant",
+                "Pusing bisa disebabkan banyak hal.",
+                Some("claude"),
+            ),
+        ];
+        assert_eq!(select_prompt_mode(&[], false), PromptMode::ClarifyFirst);
+        assert_eq!(select_prompt_mode(&asked, false), PromptMode::AnswerNow);
+        assert_eq!(
+            select_prompt_mode(&answered, false),
+            PromptMode::ClarifyFirst
+        );
+        assert_eq!(
+            select_prompt_mode(&asked, true),
+            PromptMode::DocumentAnalysis
+        );
     }
 
     #[test]
@@ -499,6 +644,8 @@ mod tests {
         assert!(brief.contains("## XAI Reasoning & Uncertainty Notes"));
         assert!(brief.contains("Missing Clinical Context & Limitations"));
         assert!(brief.contains("## Peer-Reviewed Journal & Clinical Guideline References"));
-        assert!(brief.contains("No verified peer-reviewed journal or official clinical guideline reference"));
+        assert!(brief.contains(
+            "No verified peer-reviewed journal or official clinical guideline reference"
+        ));
     }
 }

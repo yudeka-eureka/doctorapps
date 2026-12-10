@@ -1,10 +1,10 @@
-# DoctorApps — Private Health Q&A & Lab Document Analyzer
+# KonsultasiDokterAI — Private Health Q&A & Lab Document Analyzer
 
 > **⚠️ PERHATIAN / WATERMARK:** Aplikasi ini **hanyalah untuk referensi, bukan untuk diikuti** sebagai diagnosis, resep, atau instruksi medis. Selalu konsultasikan dengan dokter atau tenaga medis berlisensi.
 
-**DoctorApps** is a local-first, encrypted desktop health companion built with **Tauri v2 (Rust)** and **Svelte 5**. It empowers patients and individuals to understand complex medical terminology and laboratory results (`.pdf`, `.png`/`.jpg`, `.docx`), organize safe initial preparation steps (*Tindakan Pertama*), and generate structured **Doctor Visit Briefs** using their own local subscription AI CLIs (**Antigravity**, **Claude Code**, **OpenAI Codex**, and **Gemini CLI**) — with zero cloud storage, zero API key billing, and zero telemetry.
+**KonsultasiDokterAI** is a local-first, encrypted desktop health companion built with **Tauri v2 (Rust)** and **Svelte 5**. It empowers patients and individuals to understand complex medical terminology and laboratory results (`.pdf`, `.png`/`.jpg`, `.docx`), organize safe initial preparation steps (*Tindakan Pertama*), and generate structured **Doctor Visit Briefs** using their own local subscription AI CLIs (**Antigravity**, **Claude Code**, **OpenAI Codex**, and **Gemini CLI**) — with zero cloud storage, zero API key billing, and zero telemetry.
 
-> **Important Medical Disclaimer**: DoctorApps is strictly an educational and consultation-preparation tool. It is **not** a licensed medical provider, does **not** diagnose medical conditions, and does **not** prescribe treatments or medications. Always verify any initial actions (*Tindakan Pertama*) with a qualified physician or emergency medical service.
+> **Important Medical Disclaimer**: KonsultasiDokterAI is strictly an educational and consultation-preparation tool. It is **not** a licensed medical provider, does **not** diagnose medical conditions, and does **not** prescribe treatments or medications. Always verify any initial actions (*Tindakan Pertama*) with a qualified physician or emergency medical service.
 
 ---
 

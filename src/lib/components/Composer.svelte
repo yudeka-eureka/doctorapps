@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DocumentAttachment } from '../types';
+  import type { DocumentAttachment, ModelOption } from '../types';
 
   interface Props {
     disabled: boolean;
@@ -10,6 +10,16 @@
     onRemoveDoc: (docId: string) => void;
     onPreviewRedaction: (doc: DocumentAttachment) => void;
     onSend: (text: string) => void;
+    /** The unsent question. Bindable so the parent can hand a cancelled message back. */
+    draft?: string;
+    /** Name of the AI CLI the next message goes to. */
+    providerName?: string;
+    /** Models the active CLI offers; empty when it only has its own default. */
+    modelOptions?: ModelOption[];
+    /** Chosen model id; '' means the CLI's default. */
+    selectedModel?: string;
+    modelsLoading?: boolean;
+    onSelectModel?: (modelId: string) => void;
   }
 
   let {
@@ -20,14 +30,23 @@
     onUploadFiles,
     onRemoveDoc,
     onPreviewRedaction,
-    onSend
+    onSend,
+    draft: messageText = $bindable(''),
+    providerName = '',
+    modelOptions = [],
+    selectedModel = '',
+    modelsLoading = false,
+    onSelectModel
   }: Props = $props();
 
-  const ACCEPTED_EXTENSIONS = new Set(['pdf', 'png', 'jpg', 'jpeg', 'docx']);
-  const DEFAULT_DOC_PROMPT =
-    'Please analyze the attached lab document in plain language, highlighting key findings, initial actions (Tindakan Pertama), doctor preparation questions, XAI reasoning & uncertainty, and peer-reviewed journal / official clinical guideline sources.';
+  // A saved model the CLI no longer lists is still shown, so the picker never lies about it.
+  let pickerOptions = $derived(
+    selectedModel && !modelOptions.some((o) => o.id === selectedModel)
+      ? [...modelOptions, { id: selectedModel, label: selectedModel }]
+      : modelOptions
+  );
 
-  let messageText = $state('');
+  const ACCEPTED_EXTENSIONS = new Set(['pdf', 'png', 'jpg', 'jpeg', 'docx']);
   let isDragging = $state(false);
   let dragCounter = $state(0);
   let isUploading = $state(false);
@@ -42,6 +61,12 @@
       !isUploading &&
       (messageText.trim().length > 0 || pendingDocs.length > 0)
   );
+
+  // Re-fit the textarea when the draft changes from outside (e.g. restored after Cancel).
+  $effect(() => {
+    void messageText;
+    queueMicrotask(resizeTextarea);
+  });
 
   function resizeTextarea(): void {
     if (!textareaEl) return;
@@ -164,13 +189,10 @@
 
   function submitMessage(): void {
     if (!canSend) return;
-    const trimmed = messageText.trim();
-    const payload = trimmed.length > 0 ? trimmed : DEFAULT_DOC_PROMPT;
+    // An empty question with attachments is fine: the parent supplies the default prompt.
+    const payload = messageText.trim();
     messageText = '';
     uploadNotice = null;
-    if (textareaEl) {
-      textareaEl.style.height = '44px';
-    }
     onSend(payload);
   }
 
@@ -355,12 +377,34 @@
       <div class="pii-indicator" class:is-active={piiScrubbingEnabled}>
         <span class="pii-dot" aria-hidden="true"></span>
         {#if piiScrubbingEnabled}
-          <span>Pre-send PII/PHI scrubbing active (names, NIK/SSN, MRN, DOB, address)</span>
+          <span>Auto-masking on — you review every message before it is sent</span>
         {:else}
-          <span>PII scrubbing disabled — unmasked text will be sent to selected CLI</span>
+          <span>Auto-masking off — text is sent as typed, with no review step</span>
         {/if}
       </div>
 
+      <label class="model-picker" title="AI model that answers your next message">
+        <svg viewBox="0 0 16 16" fill="none" width="14" height="14" aria-hidden="true">
+          <rect x="2.5" y="3" width="11" height="10" rx="2" stroke="currentColor" stroke-width="1.4" />
+          <path d="M5.5 7L7 8.5L5.5 10M8.5 10H10.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span class="model-picker-label">Model</span>
+        <select
+          class="model-select"
+          aria-label="AI model"
+          value={selectedModel}
+          disabled={isStreaming || !onSelectModel}
+          onchange={(e) => onSelectModel?.((e.currentTarget as HTMLSelectElement).value)}
+        >
+          <option value="">{providerName ? `${providerName} default` : 'CLI default'}</option>
+          {#each pickerOptions as option (option.id)}
+            <option value={option.id}>{option.label}</option>
+          {/each}
+        </select>
+        {#if modelsLoading}
+          <span class="model-picker-loading" aria-live="polite">Loading…</span>
+        {/if}
+      </label>
       <div class="shortcut-hint">
         <span>Drop PDF / PNG / JPG / DOCX</span>
         <span class="dot-sep">•</span>
@@ -373,7 +417,7 @@
 <style>
   .composer-outer {
     padding: 8px 16px 12px;
-    background: var(--md-sys-color-surface, #f4fbfa);
+    background: var(--md-sys-color-surface, #f5fbf5);
     flex-shrink: 0;
   }
 
@@ -389,8 +433,8 @@
     position: relative;
     max-width: 900px;
     margin: 0 auto;
-    background: var(--md-sys-color-surface-container-high, #e3e9e8);
-    border: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    background: var(--md-sys-color-surface-container-high, #e4eae4);
+    border: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
     border-radius: var(--md-sys-shape-corner-extra-large, 24px);
     padding: 12px 14px 10px;
     transition:
@@ -401,12 +445,12 @@
 
   .m3-composer-surface:focus-within {
     background: var(--md-sys-color-surface-container-lowest, #ffffff);
-    border-color: var(--md-sys-color-primary, #006a6a);
-    box-shadow: 0 2px 10px color-mix(in srgb, var(--md-sys-color-primary, #006a6a) 14%, transparent);
+    border-color: var(--md-sys-color-primary, #006c46);
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--md-sys-color-primary, #006c46) 14%, transparent);
   }
 
   .m3-composer-surface.is-dragging {
-    border-color: var(--md-sys-color-primary, #006a6a);
+    border-color: var(--md-sys-color-primary, #006c46);
   }
 
   .m3-composer-surface.is-disabled {
@@ -419,8 +463,8 @@
     inset: 0;
     z-index: 15;
     border-radius: var(--md-sys-shape-corner-extra-large, 24px);
-    background: color-mix(in srgb, var(--md-sys-color-primary-container, #9cf1f0) 92%, #ffffff);
-    border: 2px dashed var(--md-sys-color-primary, #006a6a);
+    background: color-mix(in srgb, var(--md-sys-color-primary-container, #8df7be) 92%, #ffffff);
+    border: 2px dashed var(--md-sys-color-primary, #006c46);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -431,7 +475,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    color: var(--md-sys-color-on-primary-container, #002020);
+    color: var(--md-sys-color-on-primary-container, #002112);
   }
 
   .dropzone-title {
@@ -476,7 +520,7 @@
     gap: 8px;
     margin-bottom: 10px;
     padding-bottom: 10px;
-    border-bottom: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    border-bottom: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
   }
 
   .m3-input-chip {
@@ -486,15 +530,15 @@
     padding: 5px 8px 5px 10px;
     border-radius: var(--md-sys-shape-corner-medium, 12px);
     background: var(--md-sys-color-surface-container-lowest, #ffffff);
-    border: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    border: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
     max-width: 100%;
   }
 
   .doc-chip-type {
     padding: 2px 7px;
     border-radius: 6px;
-    background: var(--md-sys-color-primary-container, #9cf1f0);
-    color: var(--md-sys-color-on-primary-container, #002020);
+    background: var(--md-sys-color-primary-container, #8df7be);
+    color: var(--md-sys-color-on-primary-container, #002112);
     font-size: 0.68rem;
     font-weight: 800;
     letter-spacing: 0.03em;
@@ -510,7 +554,7 @@
   .doc-chip-name {
     font-size: 0.79rem;
     font-weight: 650;
-    color: var(--md-sys-color-on-surface, #161d1d);
+    color: var(--md-sys-color-on-surface, #171d19);
     max-width: 190px;
     white-space: nowrap;
     overflow: hidden;
@@ -520,7 +564,7 @@
 
   .doc-chip-chars {
     font-size: 0.69rem;
-    color: var(--md-sys-color-on-surface-variant, #3f4948);
+    color: var(--md-sys-color-on-surface-variant, #404943);
     line-height: 1.2;
   }
 
@@ -530,9 +574,9 @@
     gap: 4px;
     padding: 4px 10px;
     border-radius: var(--md-sys-shape-corner-full, 9999px);
-    background: var(--md-sys-color-surface-container-high, #e3e9e8);
+    background: var(--md-sys-color-surface-container-high, #e4eae4);
     border: 1px solid transparent;
-    color: var(--md-sys-color-on-surface-variant, #3f4948);
+    color: var(--md-sys-color-on-surface-variant, #404943);
     font-size: 0.72rem;
     font-weight: 700;
     transition: background 0.14s ease, color 0.14s ease;
@@ -540,13 +584,13 @@
   }
 
   .doc-pii-chip-btn.has-pii {
-    background: var(--md-sys-color-secondary-container, #cce8e7);
-    color: var(--md-sys-color-on-secondary-container, #051f1f);
+    background: var(--md-sys-color-secondary-container, #d0e8d6);
+    color: var(--md-sys-color-on-secondary-container, #0b1f14);
   }
 
   .doc-pii-chip-btn:hover {
-    background: var(--md-sys-color-primary-container, #9cf1f0);
-    color: var(--md-sys-color-on-primary-container, #002020);
+    background: var(--md-sys-color-primary-container, #8df7be);
+    color: var(--md-sys-color-on-primary-container, #002112);
   }
 
   .doc-remove-btn {
@@ -555,7 +599,7 @@
     border-radius: 50%;
     border: 0;
     background: transparent;
-    color: var(--md-sys-color-on-surface-variant, #3f4948);
+    color: var(--md-sys-color-on-surface-variant, #404943);
     font-size: 1rem;
     font-weight: 700;
     line-height: 1;
@@ -576,8 +620,8 @@
     gap: 8px;
     padding: 6px 12px;
     border-radius: var(--md-sys-shape-corner-full, 9999px);
-    background: var(--md-sys-color-primary-container, #9cf1f0);
-    color: var(--md-sys-color-on-primary-container, #002020);
+    background: var(--md-sys-color-primary-container, #8df7be);
+    color: var(--md-sys-color-on-primary-container, #002112);
     font-size: 0.76rem;
     font-weight: 600;
   }
@@ -604,8 +648,8 @@
     height: 40px;
     border-radius: var(--md-sys-shape-corner-full, 9999px);
     border: 0;
-    background: var(--md-sys-color-secondary-container, #cce8e7);
-    color: var(--md-sys-color-on-secondary-container, #051f1f);
+    background: var(--md-sys-color-secondary-container, #d0e8d6);
+    color: var(--md-sys-color-on-secondary-container, #0b1f14);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -629,14 +673,14 @@
     border: 0;
     background: transparent;
     resize: none;
-    color: var(--md-sys-color-on-surface, #161d1d);
+    color: var(--md-sys-color-on-surface, #171d19);
     font-size: 0.93rem;
     line-height: 1.48;
     outline: none;
   }
 
   .composer-textarea::placeholder {
-    color: var(--md-sys-color-on-surface-variant, #3f4948);
+    color: var(--md-sys-color-on-surface-variant, #404943);
   }
 
   .m3-filled-send-btn {
@@ -648,7 +692,7 @@
     padding: 0 18px;
     border-radius: var(--md-sys-shape-corner-full, 9999px);
     border: 0;
-    background: var(--md-sys-color-primary, #006a6a);
+    background: var(--md-sys-color-primary, #006c46);
     color: var(--md-sys-color-on-primary, #ffffff);
     font-size: 0.84rem;
     font-weight: 700;
@@ -658,12 +702,12 @@
 
   .m3-filled-send-btn:hover:not(:disabled) {
     filter: brightness(1.06);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+    box-shadow: 0 1px 4px rgba(var(--md-sys-color-shadow-rgb), 0.18);
   }
 
   .m3-filled-send-btn:disabled {
-    background: var(--md-sys-color-surface-container-highest, #dde4e3);
-    color: var(--md-sys-color-on-surface-variant, #3f4948);
+    background: var(--md-sys-color-surface-container-highest, #dee4de);
+    color: var(--md-sys-color-on-surface-variant, #404943);
     opacity: 0.6;
   }
 
@@ -675,9 +719,9 @@
     gap: 10px;
     margin-top: 8px;
     padding-top: 7px;
-    border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #bec9c8) 65%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #c0c9c1) 65%, transparent);
     font-size: 0.72rem;
-    color: var(--md-sys-color-on-surface-variant, #3f4948);
+    color: var(--md-sys-color-on-surface-variant, #404943);
   }
 
   .pii-indicator {
@@ -689,18 +733,66 @@
   }
 
   .pii-indicator.is-active {
-    color: var(--md-sys-color-primary, #006a6a);
+    color: var(--md-sys-color-primary, #006c46);
   }
 
   .pii-dot {
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: #d97706;
+    background: var(--amber-500);
   }
 
   .pii-indicator.is-active .pii-dot {
-    background: var(--md-sys-color-primary, #006a6a);
+    background: var(--md-sys-color-primary, #006c46);
+  }
+
+  .model-picker {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    margin-left: auto;
+    padding: 2px 4px 2px 10px;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: var(--md-sys-shape-corner-small);
+    background: var(--md-sys-color-surface-container-lowest);
+    color: var(--md-sys-color-on-surface-variant);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  .model-picker:focus-within {
+    border-color: var(--md-sys-color-primary);
+    outline: 1px solid var(--md-sys-color-primary);
+  }
+
+  .model-select {
+    min-width: 180px;
+    max-width: 240px;
+    height: 28px;
+    padding: 0 22px 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--md-sys-color-on-surface);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .model-select:focus {
+    outline: none;
+  }
+
+  .model-select:disabled {
+    cursor: default;
+    opacity: 0.7;
+  }
+
+  .model-picker-loading {
+    font-weight: 500;
+    color: var(--md-sys-color-outline);
   }
 
   .shortcut-hint {
@@ -713,7 +805,7 @@
     padding: 1px 6px;
     border-radius: 5px;
     background: var(--md-sys-color-surface-container-lowest, #ffffff);
-    border: 1px solid var(--md-sys-color-outline-variant, #bec9c8);
+    border: 1px solid var(--md-sys-color-outline-variant, #c0c9c1);
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: 0.68rem;
   }
@@ -728,7 +820,7 @@
     }
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 1100px) {
     .shortcut-hint {
       display: none;
     }

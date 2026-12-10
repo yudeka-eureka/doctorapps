@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command as TokioCommand;
 
-use crate::models::{ProviderId, ProviderStatus};
+use crate::models::{ModelOption, ProviderId, ProviderStatus};
 
 const HEALTH_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -13,14 +13,187 @@ const HEALTH_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 /// User prompts and document text are NEVER interpolated into CLI arguments; they are piped strictly via `stdin`.
 pub fn cli_args_for_provider(provider: ProviderId) -> &'static [&'static str] {
     match provider {
-        ProviderId::Antigravity => &["-p", "--output-format", "text", "--disable-slash-commands"],
-        ProviderId::Claude => &["-p", "--output-format", "text"],
+        // `agy -p` takes the next argument as the prompt, so the prompt is sent as one JSON line
+        // on stdin instead (see `stdin_payload_for_provider`) and `-p ""` comes last.
+        // agy is a full agent: the session-only deny rules stop it from running commands and
+        // from reading or writing files, fetching URLs or calling MCP tools. Web search stays on.
+        ProviderId::Antigravity => &[
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--disable-slash-commands",
+            "--settings",
+            ANTIGRAVITY_SESSION_SETTINGS,
+            "-p",
+            "",
+        ],
+        // stream-json reports the model and streams text as it is written. Only the web search
+        // tool is available, so the CLI can look up sources but cannot touch files or run commands.
+        // The user's MCP servers are not loaded and the session is not saved to disk.
+        ProviderId::Claude => &[
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--include-partial-messages",
+            "--no-session-persistence",
+            "--disable-slash-commands",
+            "--strict-mcp-config",
+            "--tools",
+            "WebSearch",
+            "--allowedTools",
+            "WebSearch",
+        ],
         ProviderId::Codex => &["exec", "-"],
         ProviderId::Gemini => &[
             "-p",
-            "Analyze the health question and lab context provided on stdin following the required 5-section clinical, XAI, and peer-reviewed evidence structure.",
+            "Follow the instructions and answer the patient question provided on stdin.",
         ],
     }
+}
+
+const ANTIGRAVITY_SESSION_SETTINGS: &str = r#"{"permissions":{"deny":["command(*)","read_file(*)","write_file(*)","read_url(*)","mcp(*)"]}}"#;
+
+/// Bytes written to the CLI's stdin. The prompt never appears in the process arguments.
+fn stdin_payload_for_provider(provider: ProviderId, prompt: &str) -> Vec<u8> {
+    match provider {
+        ProviderId::Antigravity => {
+            let message = serde_json::json!({
+                "event": "user",
+                "message": { "role": "user", "content": prompt }
+            });
+            let mut line = message.to_string().into_bytes();
+            line.push(b'\n');
+            line
+        }
+        _ => prompt.as_bytes().to_vec(),
+    }
+}
+
+/// An empty folder for agents that work inside their current directory.
+fn isolated_working_dir() -> Option<PathBuf> {
+    let dir = std::env::temp_dir().join("konsultasidokterai-cli-cwd");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// Model ids go to the CLI as a flag value, so only plain identifier characters are accepted
+/// and a leading `-` (which a CLI would read as another flag) is refused.
+pub fn is_valid_model_id(model: &str) -> bool {
+    let m = model.trim();
+    !m.is_empty()
+        && m.len() <= 80
+        && !m.starts_with('-')
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._:/@[]-".contains(c))
+}
+
+/// CLI arguments for one run, with `--model` placed where each CLI expects it.
+pub fn build_cli_args(provider: ProviderId, model: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = cli_args_for_provider(provider)
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let Some(model) = model.map(str::trim).filter(|m| is_valid_model_id(m)) else {
+        return args;
+    };
+    let flag = vec!["--model".to_string(), model.to_string()];
+    match provider {
+        // `-p ""` must stay last.
+        ProviderId::Antigravity => {
+            let at = args.len().saturating_sub(2);
+            args.splice(at..at, flag);
+        }
+        ProviderId::Claude => args.extend(flag),
+        // `codex exec --model <m> -`
+        ProviderId::Codex => {
+            args.splice(1..1, flag);
+        }
+        ProviderId::Gemini => {
+            args.splice(0..0, flag);
+        }
+    }
+    args
+}
+
+const CLAUDE_MODEL_ALIASES: &[(&str, &str)] = &[
+    ("fable", "Claude Fable (latest)"),
+    ("opus", "Claude Opus (latest)"),
+    ("sonnet", "Claude Sonnet (latest)"),
+    ("haiku", "Claude Haiku (latest)"),
+];
+
+/// Models the picker offers for a provider. Antigravity is asked for its list (`agy models`);
+/// Claude takes its documented aliases; Codex and Gemini fall back to the CLI default only.
+pub fn list_models(provider: ProviderId) -> Vec<ModelOption> {
+    if is_mock_ai_enabled() {
+        return vec![
+            ModelOption {
+                id: "mock-fast".into(),
+                label: "Mock Fast".into(),
+            },
+            ModelOption {
+                id: "mock-careful".into(),
+                label: "Mock Careful".into(),
+            },
+        ];
+    }
+    match provider {
+        ProviderId::Claude => CLAUDE_MODEL_ALIASES
+            .iter()
+            .map(|(id, label)| ModelOption {
+                id: id.to_string(),
+                label: label.to_string(),
+            })
+            .collect(),
+        ProviderId::Antigravity => list_antigravity_models().unwrap_or_default(),
+        ProviderId::Codex | ProviderId::Gemini => Vec::new(),
+    }
+}
+
+fn list_antigravity_models() -> Option<Vec<ModelOption>> {
+    let bin = resolve_provider_binary(ProviderId::Antigravity)?;
+    let mut child = StdCommand::new(bin)
+        .arg("models")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() < Duration::from_secs(15) => {
+                std::thread::sleep(Duration::from_millis(50))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let mut out = String::new();
+    use std::io::Read;
+    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    Some(parse_antigravity_models(&out))
+}
+
+/// Parses `agy models` output: one `id<TAB>label` line per model.
+pub fn parse_antigravity_models(output: &str) -> Vec<ModelOption> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let (id, label) = line.split_once('\t')?;
+            let id = id.trim();
+            is_valid_model_id(id).then(|| ModelOption {
+                id: id.to_string(),
+                label: label.trim().to_string(),
+            })
+        })
+        .collect()
 }
 
 fn is_mock_ai_enabled() -> bool {
@@ -299,10 +472,7 @@ pub fn check_all_providers() -> Vec<ProviderStatus> {
         .map(|id| std::thread::spawn(move || check_provider(id)))
         .collect();
 
-    handles
-        .into_iter()
-        .filter_map(|h| h.join().ok())
-        .collect()
+    handles.into_iter().filter_map(|h| h.join().ok()).collect()
 }
 
 /// Incremental UTF-8 byte-stream decoder ensuring multi-byte characters split across
@@ -375,6 +545,197 @@ impl Utf8ChunkDecoder {
     }
 }
 
+/// Text and model identifier returned by one provider CLI run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatOutput {
+    pub text: String,
+    pub model: Option<String>,
+}
+
+fn provider_emits_stream_json(provider: ProviderId) -> bool {
+    matches!(provider, ProviderId::Claude | ProviderId::Antigravity)
+}
+
+/// Reads the newline-delimited JSON events of the Claude and Antigravity CLIs and turns them
+/// back into plain text.
+#[derive(Default)]
+struct StreamJsonParser {
+    /// Antigravity prints plain-text warnings between events; those are dropped, not shown.
+    drop_non_json_lines: bool,
+    last_step_index: Option<i64>,
+    line_buf: String,
+    streamed_text: String,
+    final_result: Option<String>,
+    model: Option<String>,
+    error: Option<String>,
+    saw_delta: bool,
+}
+
+impl StreamJsonParser {
+    fn feed<F>(&mut self, piece: &str, on_chunk: &mut F)
+    where
+        F: FnMut(&str),
+    {
+        self.line_buf.push_str(piece);
+        while let Some(pos) = self.line_buf.find('\n') {
+            let line: String = self.line_buf.drain(..=pos).collect();
+            self.handle_line(line.trim(), on_chunk);
+        }
+    }
+
+    fn finish<F>(&mut self, on_chunk: &mut F)
+    where
+        F: FnMut(&str),
+    {
+        let rest = std::mem::take(&mut self.line_buf);
+        self.handle_line(rest.trim(), on_chunk);
+    }
+
+    fn emit<F>(&mut self, text: &str, on_chunk: &mut F)
+    where
+        F: FnMut(&str),
+    {
+        if !text.is_empty() {
+            self.streamed_text.push_str(text);
+            on_chunk(text);
+        }
+    }
+
+    fn handle_line<F>(&mut self, line: &str, on_chunk: &mut F)
+    where
+        F: FnMut(&str),
+    {
+        if line.is_empty() {
+            return;
+        }
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            if self.drop_non_json_lines {
+                return;
+            }
+            // Not JSON: pass it through so nothing the CLI printed is lost.
+            let with_newline = format!("{line}\n");
+            self.emit(&with_newline, on_chunk);
+            return;
+        };
+
+        // Antigravity events carry an "event" field; Claude events carry a "type" field.
+        match value.get("event").and_then(|t| t.as_str()).unwrap_or("") {
+            "step_update" => {
+                let step = &value["step_update"];
+                if step["step_type"].as_str() == Some("agent_response") {
+                    if let Some(text) = step["text_delta"].as_str() {
+                        let index = step["step_index"].as_i64();
+                        // A second response step (after a web search) starts a new paragraph.
+                        if index != self.last_step_index
+                            && !self.streamed_text.is_empty()
+                            && !self.streamed_text.ends_with("\n\n")
+                        {
+                            self.emit("\n\n", on_chunk);
+                        }
+                        self.last_step_index = index;
+                        let owned = text.to_string();
+                        self.emit(&owned, on_chunk);
+                    }
+                }
+                return;
+            }
+            "result" => {
+                let result = &value["result"];
+                let response = result["response"].as_str().unwrap_or("").to_string();
+                if result["status"].as_str() == Some("SUCCESS") {
+                    if !response.trim().is_empty() {
+                        if self.streamed_text.trim().is_empty() {
+                            self.emit(&response, on_chunk);
+                        }
+                        self.final_result = Some(response);
+                    }
+                } else {
+                    self.error = Some(
+                        result["error"]
+                            .as_str()
+                            .filter(|e| !e.trim().is_empty())
+                            .unwrap_or("The CLI reported an error without details.")
+                            .to_string(),
+                    );
+                }
+                return;
+            }
+            "init" => return,
+            _ => {}
+        }
+
+        match value.get("type").and_then(|t| t.as_str()).unwrap_or("") {
+            "stream_event" => {
+                let event = &value["event"];
+                match event.get("type").and_then(|t| t.as_str()).unwrap_or("") {
+                    "message_start" => {
+                        if let Some(model) = event["message"]["model"].as_str() {
+                            self.model = Some(model.to_string());
+                        }
+                        // A later message (after a web search) starts on its own paragraph.
+                        if !self.streamed_text.is_empty() && !self.streamed_text.ends_with("\n\n") {
+                            self.emit("\n\n", on_chunk);
+                        }
+                    }
+                    "content_block_delta" => {
+                        if event["delta"]["type"].as_str() == Some("text_delta") {
+                            if let Some(text) = event["delta"]["text"].as_str() {
+                                self.saw_delta = true;
+                                let owned = text.to_string();
+                                self.emit(&owned, on_chunk);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "assistant" => {
+                if self.model.is_none() {
+                    if let Some(model) = value["message"]["model"].as_str() {
+                        self.model = Some(model.to_string());
+                    }
+                }
+                if !self.saw_delta {
+                    if let Some(blocks) = value["message"]["content"].as_array() {
+                        for block in blocks {
+                            if block["type"].as_str() == Some("text") {
+                                if let Some(text) = block["text"].as_str() {
+                                    let owned = text.to_string();
+                                    self.emit(&owned, on_chunk);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            "result" => {
+                let result_text = value["result"].as_str().unwrap_or("").to_string();
+                if value["is_error"].as_bool() == Some(true) {
+                    self.error = Some(if result_text.trim().is_empty() {
+                        "The CLI reported an error without details.".to_string()
+                    } else {
+                        result_text
+                    });
+                } else if !result_text.trim().is_empty() {
+                    if self.streamed_text.trim().is_empty() {
+                        self.emit(&result_text, on_chunk);
+                    }
+                    self.final_result = Some(result_text);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The final answer: the CLI's own result when it gave one, otherwise everything streamed.
+    fn final_text(&self) -> String {
+        match &self.final_result {
+            Some(result) => result.clone(),
+            None => self.streamed_text.clone(),
+        }
+    }
+}
+
 /// Streams a structured health analysis response from the selected subscription CLI subprocess.
 ///
 /// Security Guarantee (PRD Section 4.3):
@@ -382,9 +743,10 @@ impl Utf8ChunkDecoder {
 /// - Uses fixed static CLI flag slices and pipes the prompt exclusively through `stdin`.
 pub async fn stream_chat<F>(
     provider: ProviderId,
+    model: Option<&str>,
     prompt: &str,
     mut on_chunk: F,
-) -> Result<String, String>
+) -> Result<ChatOutput, String>
 where
     F: FnMut(&str) + Send,
 {
@@ -393,7 +755,11 @@ where
     }
 
     if is_mock_ai_enabled() {
-        return stream_mock_health_response(provider, prompt, &mut on_chunk).await;
+        let text = stream_mock_health_response(provider, prompt, &mut on_chunk).await?;
+        return Ok(ChatOutput {
+            text,
+            model: Some(model.unwrap_or("mock-model-1").to_string()),
+        });
     }
 
     let bin_path = resolve_provider_binary(provider).ok_or_else(|| {
@@ -405,10 +771,17 @@ where
         )
     })?;
 
-    let args = cli_args_for_provider(provider);
+    let args = build_cli_args(provider, model);
 
-    let mut child = TokioCommand::new(&bin_path)
-        .args(args)
+    let mut command = TokioCommand::new(&bin_path);
+    command.args(args);
+    if provider == ProviderId::Antigravity {
+        if let Some(dir) = isolated_working_dir() {
+            command.current_dir(dir);
+        }
+    }
+
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -422,7 +795,7 @@ where
             )
         })?;
 
-    let prompt_bytes = prompt.as_bytes().to_vec();
+    let prompt_bytes = stdin_payload_for_provider(provider, prompt);
     if let Some(mut stdin) = child.stdin.take() {
         tokio::spawn(async move {
             let _ = stdin.write_all(&prompt_bytes).await;
@@ -448,7 +821,12 @@ where
     // Small 96-byte buffer keeps token-by-token UI streaming latency well below 50 ms.
     let mut buf = [0u8; 96];
     let mut decoder = Utf8ChunkDecoder::new();
-    let mut full_output = String::new();
+    let mut raw_output = String::new();
+    let json_mode = provider_emits_stream_json(provider);
+    let mut parser = StreamJsonParser {
+        drop_non_json_lines: provider == ProviderId::Antigravity,
+        ..StreamJsonParser::default()
+    };
 
     loop {
         let n = stdout
@@ -458,18 +836,49 @@ where
         if n == 0 {
             break;
         }
-        decoder.push_bytes(&buf[..n], &mut full_output, &mut on_chunk);
+        let mut piece = String::new();
+        decoder.push_bytes(&buf[..n], &mut raw_output, &mut |s: &str| piece.push_str(s));
+        if json_mode {
+            parser.feed(&piece, &mut on_chunk);
+        } else if !piece.is_empty() {
+            on_chunk(&piece);
+        }
     }
-    decoder.finish(&mut full_output, &mut on_chunk);
+    {
+        let mut piece = String::new();
+        decoder.finish(&mut raw_output, &mut |s: &str| piece.push_str(s));
+        if json_mode {
+            parser.feed(&piece, &mut on_chunk);
+            parser.finish(&mut on_chunk);
+        } else if !piece.is_empty() {
+            on_chunk(&piece);
+        }
+    }
 
-    let status = child
-        .wait()
-        .await
-        .map_err(|e| format!("Failed waiting for {} CLI exit: {e}", provider.display_name()))?;
+    let (full_output, model) = if json_mode {
+        // Claude reports the model it used; Antigravity does not, so the chosen id is recorded.
+        let reported = parser.model.clone().or_else(|| {
+            model
+                .filter(|m| is_valid_model_id(m))
+                .map(|m| m.trim().to_string())
+        });
+        (parser.final_text(), reported)
+    } else {
+        (raw_output, None)
+    };
+
+    let status = child.wait().await.map_err(|e| {
+        format!(
+            "Failed waiting for {} CLI exit: {e}",
+            provider.display_name()
+        )
+    })?;
     let stderr_text = stderr_task.await.unwrap_or_default();
 
-    if !status.success() {
-        let detail = if !stderr_text.is_empty() {
+    if !status.success() || parser.error.is_some() {
+        let detail = if let Some(cli_error) = parser.error.clone() {
+            cli_error
+        } else if !stderr_text.is_empty() {
             stderr_text
         } else if !full_output.trim().is_empty() {
             full_output.trim().to_string()
@@ -499,7 +908,10 @@ where
         ));
     }
 
-    Ok(full_output)
+    Ok(ChatOutput {
+        text: full_output,
+        model,
+    })
 }
 
 /// Deterministic, token-streamed structured 5-section clinical, XAI, and peer-reviewed evidence analysis
@@ -536,7 +948,7 @@ where
         )
     };
 
-    let mock_markdown = format!(
+    let document_markdown = format!(
         "## 1. Key Findings\n\n\
 Based on your consultation context (processed via **{}**), several biomarkers warrant discussion with your physician:\n\n\
 | Biomarker | Result | Reference Range | Status | Plain-Language Meaning |\n\
@@ -567,6 +979,27 @@ _All references above are peer-reviewed medical journals or official clinical pr
         evidence_sources
     );
 
+    let mock_markdown = if prompt.contains("REPLY MODE: CLARIFY FIRST") {
+        "## Pertanyaan Klarifikasi\n\n\
+Saya memahami pertanyaan Anda sebagai permintaan penjelasan tentang keluhan atau hasil yang Anda sebutkan.\n\n\
+1. Keluhan atau hasil ini tentang siapa (usia, jenis kelamin)?\n\
+2. Sejak kapan terjadi, dan seberapa berat?\n\
+3. Apakah ada penyakit lain atau obat yang rutin diminum?\n\
+4. Apa yang sudah dicoba atau diukur sejauh ini?\n\n\
+Anda boleh menjawab singkat, atau minta saya menjawab langsung dengan informasi yang ada."
+            .to_string()
+    } else if prompt.contains("REPLY MODE: ANSWER NOW") {
+        "Berdasarkan jawaban Anda, HbA1c 7,2% berada di atas ambang 6,5% yang dipakai untuk diagnosis diabetes, tetapi satu hasil saja belum cukup; dokter biasanya mengulang pemeriksaan untuk memastikan.\n\n\
+Yang belum saya ketahui: riwayat obat, kondisi darah seperti anemia, dan hasil sebelumnya. Hal ini perlu dinilai dokter.\n\n\
+## Clinical Sources\n\n\
+- **American Diabetes Association Professional Practice Committee.** *2. Diagnosis and Classification of Diabetes: Standards of Care in Diabetes—2024.* *Diabetes Care*. 2024;47(Suppl. 1):S20–S42. DOI: 10.2337/dc24-S002\n\
+- **Contoh A, Fiktif B.** *A citation that does not exist.* *Journal of Imaginary Medicine*. 2023. DOI: 10.9999/not-a-real-doi-000\n\
+- **PERKENI.** *Pedoman Pengelolaan dan Pencegahan Diabetes Melitus Tipe 2 Dewasa di Indonesia.* Jakarta: PB PERKENI; 2021."
+            .to_string()
+    } else {
+        document_markdown
+    };
+
     let mut accumulated = String::with_capacity(mock_markdown.len());
     // Stream in realistic ~36-character token chunks with minimal latency (< 10ms/chunk)
     let chars: Vec<char> = mock_markdown.chars().collect();
@@ -578,6 +1011,103 @@ _All references above are peer-reviewed medical journals or official clinical pr
     }
 
     Ok(accumulated)
+}
+
+#[cfg(test)]
+mod stream_parser_tests {
+    use super::*;
+
+    #[test]
+    fn model_flag_is_placed_per_cli_and_rejects_flag_injection() {
+        let agy = build_cli_args(ProviderId::Antigravity, Some("gemini-4-neon-high"));
+        let n = agy.len();
+        assert_eq!(&agy[n - 4..], &["--model", "gemini-4-neon-high", "-p", ""]);
+        let claude = build_cli_args(ProviderId::Claude, Some("opus"));
+        assert_eq!(&claude[claude.len() - 2..], &["--model", "opus"]);
+        assert_eq!(
+            build_cli_args(ProviderId::Codex, Some("gpt-x"))[..3],
+            ["exec", "--model", "gpt-x"]
+        );
+        assert_eq!(
+            build_cli_args(ProviderId::Gemini, Some("g-2"))[..2],
+            ["--model", "g-2"]
+        );
+        assert_eq!(
+            build_cli_args(ProviderId::Claude, Some("--dangerously-skip-permissions")),
+            build_cli_args(ProviderId::Claude, None)
+        );
+        assert!(!is_valid_model_id("opus; rm -rf /"));
+        assert!(!is_valid_model_id(""));
+    }
+
+    #[test]
+    fn parses_agy_models_listing() {
+        let out =
+            "Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\nbad line\n";
+        let models = parse_antigravity_models(out);
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "gemini-4-neon-high");
+        assert_eq!(models[0].label, "Gemini 4 Neon (High)");
+    }
+
+    #[test]
+    fn parses_antigravity_events_and_drops_plain_warnings() {
+        let mut parser = StreamJsonParser {
+            drop_non_json_lines: true,
+            ..StreamJsonParser::default()
+        };
+        let mut seen = String::new();
+        let input = concat!(
+            "{\"event\":\"init\",\"init\":{\"cwd\":\"/tmp\"}}\n",
+            "warning: something on stdout\n",
+            "{\"event\":\"step_update\",\"step_update\":{\"step_index\":1,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"Halo\"}}\n",
+            "{\"event\":\"step_update\",\"step_update\":{\"step_index\":2,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"search_web\"}}\n",
+            "{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"Halo dunia\"}}\n",
+        );
+        parser.feed(input, &mut |s: &str| seen.push_str(s));
+        parser.finish(&mut |s: &str| seen.push_str(s));
+        assert_eq!(seen, "Halo");
+        assert_eq!(parser.final_text(), "Halo dunia");
+        assert!(parser.error.is_none());
+    }
+
+    #[test]
+    fn reports_antigravity_errors_and_claude_model() {
+        let mut agy = StreamJsonParser::default();
+        agy.feed(
+            "{\"event\":\"result\",\"result\":{\"status\":\"ERROR\",\"response\":\"\",\"error\":\"print timeout\"}}\n",
+            &mut |_: &str| {},
+        );
+        assert_eq!(agy.error.as_deref(), Some("print timeout"));
+
+        let mut claude = StreamJsonParser::default();
+        let mut seen = String::new();
+        claude.feed(
+            concat!(
+                "{\"type\":\"stream_event\",\"event\":{\"type\":\"message_start\",\"message\":{\"model\":\"claude-x\"}}}\n",
+                "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}}\n",
+                "{\"type\":\"result\",\"is_error\":false,\"result\":\"ok\"}\n",
+            ),
+            &mut |s: &str| seen.push_str(s),
+        );
+        assert_eq!(seen, "ok");
+        assert_eq!(claude.model.as_deref(), Some("claude-x"));
+        assert_eq!(claude.final_text(), "ok");
+    }
+
+    #[test]
+    fn antigravity_prompt_goes_to_stdin_as_one_json_line() {
+        let payload = stdin_payload_for_provider(ProviderId::Antigravity, "baris 1\nbaris \"2\"");
+        let text = String::from_utf8(payload).unwrap();
+        assert!(text.ends_with('\n'));
+        assert_eq!(text.trim_end().lines().count(), 1);
+        let value: serde_json::Value = serde_json::from_str(text.trim_end()).unwrap();
+        assert_eq!(value["event"], "user");
+        assert_eq!(value["message"]["content"], "baris 1\nbaris \"2\"");
+        assert!(!cli_args_for_provider(ProviderId::Antigravity)
+            .iter()
+            .any(|a| a.contains("baris")));
+    }
 }
 
 #[cfg(test)]

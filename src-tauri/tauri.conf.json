@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DoctorApps",
+  "productName": "KonsultasiDokterAI",
   "version": "0.1.0",
   "identifier": "fun.bahzi.doctorapps",
   "build": {
@@ -13,18 +13,32 @@
     "windows": [
       {
         "label": "main",
-        "title": "DoctorApps — Private Health Q&A & Lab Document Analyzer",
+        "title": "KonsultasiDokterAI — Tanya Jawab Kesehatan & Analisis Hasil Lab Privat",
         "width": 1240,
         "height": 840,
         "minWidth": 900,
         "minHeight": 640,
         "resizable": true,
-        "fullscreen": false
+        "fullscreen": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 22,
+          "y": 24
+        },
+        "transparent": true,
+        "windowEffects": {
+          "effects": [
+            "sidebar"
+          ],
+          "state": "followsWindowActiveState"
+        }
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:4321"
-    }
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:4321 https://api.crossref.org https://eutils.ncbi.nlm.nih.gov; font-src 'self' data:"
+    },
+    "macOSPrivateApi": true
   },
   "bundle": {
     "active": true,

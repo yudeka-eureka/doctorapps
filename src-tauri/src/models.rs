@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
@@ -93,6 +94,18 @@ pub struct AppSettings {
     pub terms_accepted_at: Option<String>,
     pub selected_provider: ProviderId,
     pub pii_scrubbing_enabled: bool,
+    /// Model chosen per provider (key: provider slug). A missing entry means the CLI's own default.
+    #[serde(default)]
+    pub selected_models: BTreeMap<String, String>,
+}
+
+/// One entry of the model picker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelOption {
+    /// Value passed to the CLI's `--model` flag.
+    pub id: String,
+    pub label: String,
 }
 
 impl Default for AppSettings {
@@ -102,6 +115,7 @@ impl Default for AppSettings {
             terms_accepted_at: None,
             selected_provider: ProviderId::Antigravity,
             pii_scrubbing_enabled: true,
+            selected_models: BTreeMap::new(),
         }
     }
 }
@@ -145,6 +159,9 @@ pub struct ChatMessage {
     pub role: String,
     pub content: String,
     pub provider: Option<String>,
+    /// Model identifier reported by the provider CLI for this reply, when it reports one.
+    #[serde(default)]
+    pub model: Option<String>,
     pub attachment_ids: Vec<String>,
     pub disclaimer_appended: bool,
     pub created_at: String,

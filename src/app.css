@@ -1,26 +1,26 @@
 :root {
   /* ==========================================================================
-     Material Design 3 (M3) Tonal Color System — Clinical Teal Seed (#006A6A)
+     Material Design 3 (M3) Tonal Color System — hospital green primary (#00875A), light and dark schemes follow the system
      Zero external network dependencies (PRD 4.4 Zero Telemetry)
      ========================================================================== */
 
-  /* Primary (Clinical Teal) */
-  --md-sys-color-primary: #006a6a;
+  /* Primary (hospital green) */
+  --md-sys-color-primary: #00875a;
   --md-sys-color-on-primary: #ffffff;
-  --md-sys-color-primary-container: #9cf1f0;
-  --md-sys-color-on-primary-container: #002020;
+  --md-sys-color-primary-container: #9df5c9;
+  --md-sys-color-on-primary-container: #002113;
 
-  /* Secondary (Calm Clinical Slate-Teal) */
-  --md-sys-color-secondary: #4a6363;
+  /* Secondary (muted sage, M3 secondary of the green seed) */
+  --md-sys-color-secondary: #4e6355;
   --md-sys-color-on-secondary: #ffffff;
-  --md-sys-color-secondary-container: #cce8e7;
-  --md-sys-color-on-secondary-container: #051f1f;
+  --md-sys-color-secondary-container: #d0e8d6;
+  --md-sys-color-on-secondary-container: #0b1f14;
 
-  /* Tertiary (Clinical Evidence / Peer-Reviewed Indigo-Blue) */
-  --md-sys-color-tertiary: #4b607c;
+  /* Tertiary (clinical blue-teal: evidence and references) */
+  --md-sys-color-tertiary: #3b6471;
   --md-sys-color-on-tertiary: #ffffff;
-  --md-sys-color-tertiary-container: #d3e4ff;
-  --md-sys-color-on-tertiary-container: #041c35;
+  --md-sys-color-tertiary-container: #bee9f8;
+  --md-sys-color-on-tertiary-container: #001f27;
 
   /* Error / Clinical Alert */
   --md-sys-color-error: #ba1a1a;
@@ -39,21 +39,21 @@
   --md-sys-color-on-success-container: #042f22;
 
   /* M3 Surface Container Hierarchy (Essential for M3 Desktop Framing) */
-  --md-sys-color-surface: #f4fbf9;
-  --md-sys-color-surface-dim: #d5dbd9;
-  --md-sys-color-surface-bright: #f4fbf9;
+  --md-sys-color-surface: #f5fbf5;
+  --md-sys-color-surface-dim: #d6dbd6;
+  --md-sys-color-surface-bright: #f5fbf5;
   --md-sys-color-surface-container-lowest: #ffffff;
-  --md-sys-color-surface-container-low: #eff5f4;
-  --md-sys-color-surface-container: #e9efee;
-  --md-sys-color-surface-container-high: #e3e9e8;
-  --md-sys-color-surface-container-highest: #dde4e3;
+  --md-sys-color-surface-container-low: #eff5ef;
+  --md-sys-color-surface-container: #e9efe9;
+  --md-sys-color-surface-container-high: #e4eae4;
+  --md-sys-color-surface-container-highest: #dee4de;
 
   /* On-Surface & Outlines */
-  --md-sys-color-on-surface: #161d1d;
-  --md-sys-color-on-surface-variant: #3f4948;
-  --md-sys-color-outline: #6f7979;
-  --md-sys-color-outline-variant: #bec9c8;
-  --md-sys-color-scrim: rgba(22, 29, 29, 0.44);
+  --md-sys-color-on-surface: #171d19;
+  --md-sys-color-on-surface-variant: #404943;
+  --md-sys-color-outline: #707972;
+  --md-sys-color-outline-variant: #c0c9c1;
+  --md-sys-color-scrim: color-mix(in srgb, var(--md-sys-color-on-surface) 44%, transparent);
 
   /* State Layer Opacities (M3) */
   --md-sys-state-hover-opacity: 0.08;
@@ -69,20 +69,25 @@
   --md-sys-shape-corner-full: 9999px;
 
   /* M3 Elevation Levels */
-  --md-sys-elevation-1: 0 1px 2px rgba(22, 29, 29, 0.06), 0 1px 3px 1px rgba(22, 29, 29, 0.04);
-  --md-sys-elevation-2: 0 2px 6px 2px rgba(22, 29, 29, 0.07), 0 1px 2px rgba(22, 29, 29, 0.05);
-  --md-sys-elevation-3: 0 6px 16px 4px rgba(22, 29, 29, 0.1), 0 2px 6px rgba(22, 29, 29, 0.06);
+  --md-sys-color-shadow-rgb: 23, 29, 25;
+  --md-sys-elevation-1: 0 1px 2px rgba(var(--md-sys-color-shadow-rgb), 0.06), 0 1px 3px 1px rgba(var(--md-sys-color-shadow-rgb), 0.04);
+  --md-sys-elevation-2: 0 2px 6px 2px rgba(var(--md-sys-color-shadow-rgb), 0.07), 0 1px 2px rgba(var(--md-sys-color-shadow-rgb), 0.05);
+  --md-sys-elevation-3: 0 6px 16px 4px rgba(var(--md-sys-color-shadow-rgb), 0.1), 0 2px 6px rgba(var(--md-sys-color-shadow-rgb), 0.06);
 
-  /* M3 Typography — Crisp Local System Stack (Zero External Font CDNs) */
-  --md-sys-typescale-font: 'SF Pro Text', 'Roboto', 'Segoe UI', system-ui, -apple-system,
-    BlinkMacSystemFont, sans-serif;
+  /* M3 Typography — Plus Jakarta Sans, bundled with the app (no font CDN) */
+  --md-sys-typescale-font: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui,
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-sans: var(--md-sys-typescale-font);
   --font-mono: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  /* M3 Motion */
+  /* M3 Motion (easing and duration tokens from the M3 motion spec) */
   --md-sys-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --md-sys-motion-easing-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --md-sys-motion-easing-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
   --md-sys-motion-duration-short: 150ms;
   --md-sys-motion-duration-medium: 240ms;
+  --md-sys-motion-duration-medium4: 400ms;
+  --md-sys-motion-duration-long2: 500ms;
 
   /* ==========================================================================
      Compatibility Aliases (mapped cleanly to M3 tokens)
@@ -92,7 +97,7 @@
   --bg-surface: var(--md-sys-color-surface-container-lowest);
   --bg-surface-hover: var(--md-sys-color-surface-container-low);
   --bg-surface-subtle: var(--md-sys-color-surface-container);
-  --bg-glass: rgba(244, 251, 249, 0.92);
+  --bg-glass: color-mix(in srgb, var(--md-sys-color-surface) 92%, transparent);
 
   --text-primary: var(--md-sys-color-on-surface);
   --text-secondary: var(--md-sys-color-on-surface-variant);
@@ -103,12 +108,12 @@
   --border-default: var(--md-sys-color-outline);
   --border-focus: var(--md-sys-color-primary);
 
-  --teal-50: #e6f7f6;
+  --teal-50: color-mix(in srgb, var(--md-sys-color-primary) 8%, var(--md-sys-color-surface));
   --teal-100: var(--md-sys-color-secondary-container);
   --teal-200: var(--md-sys-color-primary-container);
-  --teal-500: #008282;
+  --teal-500: var(--md-sys-color-primary);
   --teal-600: var(--md-sys-color-primary);
-  --teal-700: #004f4f;
+  --teal-700: color-mix(in srgb, var(--md-sys-color-primary) 80%, var(--md-sys-color-on-surface));
   --teal-800: var(--md-sys-color-on-primary-container);
 
   --emerald-50: var(--md-sys-color-success-container);
@@ -138,7 +143,68 @@
   --radius-xl: var(--md-sys-shape-corner-extra-large);
   --radius-pill: var(--md-sys-shape-corner-full);
 
-  color-scheme: light;
+  --md-sys-color-surface-tint-glass: rgba(255, 255, 255, 0.55);
+
+  color-scheme: light dark;
+}
+
+/* ============================================================================
+   Dark scheme (M3 dark tones of the same hospital-green seed). Follows macOS
+   Appearance, so the content matches the window's dark sidebar material.
+   ============================================================================ */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --md-sys-color-primary: #5fdba0;
+    --md-sys-color-on-primary: #003822;
+    --md-sys-color-primary-container: #005234;
+    --md-sys-color-on-primary-container: #9df5c9;
+
+    --md-sys-color-secondary: #b4ccbb;
+    --md-sys-color-on-secondary: #20352a;
+    --md-sys-color-secondary-container: #364b3f;
+    --md-sys-color-on-secondary-container: #d0e8d6;
+
+    --md-sys-color-tertiary: #a3cddc;
+    --md-sys-color-on-tertiary: #04353f;
+    --md-sys-color-tertiary-container: #224c58;
+    --md-sys-color-on-tertiary-container: #bee9f8;
+
+    --md-sys-color-error: #ffb4ab;
+    --md-sys-color-on-error: #690005;
+    --md-sys-color-error-container: #93000a;
+    --md-sys-color-on-error-container: #ffdad6;
+
+    --md-sys-color-warning: #ffb77c;
+    --md-sys-color-warning-container: #4d2a00;
+    --md-sys-color-on-warning-container: #ffdcc2;
+
+    --md-sys-color-success: #7fd8a8;
+    --md-sys-color-success-container: #00513a;
+    --md-sys-color-on-success-container: #a7f3d0;
+
+    --md-sys-color-surface: #0f1511;
+    --md-sys-color-surface-dim: #0f1511;
+    --md-sys-color-surface-bright: #353b36;
+    --md-sys-color-surface-container-lowest: #0a0f0c;
+    --md-sys-color-surface-container-low: #171d19;
+    --md-sys-color-surface-container: #1b211d;
+    --md-sys-color-surface-container-high: #252b27;
+    --md-sys-color-surface-container-highest: #303631;
+
+    --md-sys-color-on-surface: #dee4de;
+    --md-sys-color-on-surface-variant: #c0c9c1;
+    --md-sys-color-outline: #8a938b;
+    --md-sys-color-outline-variant: #404943;
+    --md-sys-color-scrim: rgba(0, 0, 0, 0.56);
+
+    --md-sys-color-shadow-rgb: 0, 0, 0;
+    --md-sys-color-surface-tint-glass: rgba(255, 255, 255, 0.07);
+
+    --emerald-100: #00513a;
+    --amber-100: #5c3300;
+    --amber-500: #ffb77c;
+    --red-100: #93000a;
+  }
 }
 
 *,
@@ -227,13 +293,13 @@ button:disabled {
 }
 
 .md-btn-filled:hover:not(:disabled) {
-  background: #005858;
+  background: color-mix(in srgb, var(--md-sys-color-primary) 88%, var(--md-sys-color-on-surface));
   box-shadow: var(--md-sys-elevation-1);
 }
 
 .md-btn-filled:disabled {
-  background: rgba(22, 29, 29, 0.12);
-  color: rgba(22, 29, 29, 0.38);
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
   box-shadow: none;
 }
 
@@ -257,7 +323,7 @@ button:disabled {
 }
 
 .md-btn-tonal:hover:not(:disabled) {
-  background: #bfdedd;
+  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 88%, var(--md-sys-color-on-secondary-container));
   box-shadow: var(--md-sys-elevation-1);
 }
 
@@ -285,7 +351,7 @@ button:disabled {
 }
 
 .md-btn-outlined:hover:not(:disabled) {
-  background: rgba(0, 106, 106, 0.08);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
 }
 
 .md-btn-text {
@@ -305,7 +371,7 @@ button:disabled {
 }
 
 .md-btn-text:hover:not(:disabled) {
-  background: rgba(0, 106, 106, 0.08);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
 }
 
 .md-fab {
@@ -327,7 +393,7 @@ button:disabled {
 }
 
 .md-fab:hover:not(:disabled) {
-  background: #89e7e6;
+  background: color-mix(in srgb, var(--md-sys-color-primary-container) 88%, var(--md-sys-color-on-primary-container));
   box-shadow: var(--md-sys-elevation-2);
 }
 
@@ -352,7 +418,7 @@ button:disabled {
 }
 
 .md-icon-btn:hover:not(:disabled) {
-  background: rgba(22, 29, 29, 0.08);
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
   color: var(--md-sys-color-on-surface);
 }
 
@@ -367,12 +433,12 @@ button:disabled {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(63, 73, 72, 0.22);
+  background: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 22%, transparent);
   border-radius: var(--md-sys-shape-corner-full);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(63, 73, 72, 0.4);
+  background: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 40%, transparent);
 }
 
 /* Shared Clinical Markdown & Biomarker Table Helpers */
@@ -415,4 +481,146 @@ pre {
 .badge-normal {
   background: var(--md-sys-color-success-container);
   color: var(--md-sys-color-on-success-container);
+}
+
+
+/* ============================================================================
+   M3 Motion — shared enter animations
+   ============================================================================ */
+
+@keyframes md-enter-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes md-enter-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes md-enter-scale {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes md-enter-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes md-enter-down {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Filled, tonal and FAB-style buttons give a small press response, as M3 components do. */
+.md-btn-filled,
+.md-btn-tonal,
+.md-btn-outlined,
+.md-btn-text,
+.m3-filled-btn,
+.m3-tonal-btn,
+.m3-outlined-btn,
+.m3-text-btn {
+  transition:
+    background-color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard),
+    box-shadow var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard),
+    color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard),
+    transform var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard);
+}
+
+:is(
+    .md-btn-filled,
+    .md-btn-tonal,
+    .md-btn-outlined,
+    .md-btn-text,
+    .m3-filled-btn,
+    .m3-tonal-btn,
+    .m3-outlined-btn,
+    .m3-text-btn
+  ):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* ============================================================================
+   Desktop app: behave like a macOS window, not a web page
+   ============================================================================ */
+
+html.tauri-app body {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+/* Reading and typing areas stay selectable. */
+html.tauri-app
+  :is(
+    input,
+    textarea,
+    [contenteditable='true'],
+    .chat-markdown,
+    .user-message-text,
+    .citation-text,
+    .brief-preview,
+    .redaction-preview,
+    pre,
+    code
+  ) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* macOS controls use the arrow cursor; the hand is for links only. */
+html.tauri-app :is(button, [role='button'], [role='radio'], [role='switch'], label, select, summary) {
+  cursor: default;
+}
+
+html.tauri-app :is(img, svg, a) {
+  -webkit-user-drag: none;
+}
+
+/* Overlay title bar + vibrancy: the window background is the system's translucent
+   sidebar material; panes that hold content stay opaque. */
+html.tauri-macos,
+html.tauri-macos body {
+  background: transparent;
 }

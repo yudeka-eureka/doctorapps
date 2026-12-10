@@ -1,4 +1,5 @@
 import type { ConversationDetail } from './types';
+import { printWindow } from './ipc';
 import {
   escapeHtml,
   parseAndClassifyCitations,
@@ -191,7 +192,7 @@ function buildPrintableBriefBodyHtml(markdown: string): string {
  * Doctor Preparation List, XAI Reasoning & Uncertainty, Clinical Evidence & Peer-Reviewed Sources)
  * plus clinical header & mandatory medical disclaimer, and triggers native print / Save-as-PDF.
  */
-export function printDoctorBriefPdf(title: string, markdown: string): void {
+export async function printDoctorBriefPdf(title: string, markdown: string): Promise<void> {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
   const safeTitle = escapeHtml(title || 'Doctor Visit Brief');
@@ -207,24 +208,21 @@ export function printDoctorBriefPdf(title: string, markdown: string): void {
   const bodyHtml = buildPrintableBriefBodyHtml(markdown);
   const safeDisclaimer = escapeHtml(BRIEF_MEDICAL_DISCLAIMER);
 
-  const printDocumentHtml = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>${safeTitle} — Doctor Visit Brief</title>
-  <style>
+  const PRINT_ROOT_ID = 'kda-print-root';
+  const PRINT_STYLE_ID = 'kda-print-style';
+  const printCss = `
     @page {
       size: A4;
       margin: 15mm 14mm;
     }
-    * {
+    #kda-print-root * {
       box-sizing: border-box;
     }
-    body {
+    #kda-print-root {
       margin: 0;
       padding: 0;
-      font-family: "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-      color: #191c1d;
+      font-family: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      color: #171d19;
       background: #ffffff;
       font-size: 10pt;
       line-height: 1.55;
@@ -238,27 +236,27 @@ export function printDoctorBriefPdf(title: string, markdown: string): void {
       gap: 16px;
       padding-bottom: 12px;
       margin-bottom: 16px;
-      border-bottom: 2px solid #006a6a;
+      border-bottom: 2px solid #006c46;
     }
     .brand-kicker {
       font-size: 8pt;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.08em;
-      color: #006a6a;
+      color: #006c46;
       margin: 0 0 4px 0;
     }
     .doc-title {
       font-size: 15.5pt;
       font-weight: 700;
-      color: #191c1d;
+      color: #171d19;
       margin: 0;
       line-height: 1.25;
     }
     .meta-box {
       text-align: right;
       font-size: 8.5pt;
-      color: #3f4948;
+      color: #404943;
       flex-shrink: 0;
     }
     .privacy-pill {
@@ -266,31 +264,31 @@ export function printDoctorBriefPdf(title: string, markdown: string): void {
       margin-top: 4px;
       padding: 2px 9px;
       border-radius: 999px;
-      background: #e0f5f4;
-      border: 1px solid #80cbc4;
-      color: #004f4f;
+      background: #e8f5ec;
+      border: 1px solid #9ed8b6;
+      color: #00522f;
       font-weight: 600;
       font-size: 7.5pt;
     }
     .print-card {
-      border: 1px solid #bec9c8;
+      border: 1px solid #c0c9c1;
       border-radius: 12px;
       margin-bottom: 13px;
       overflow: hidden;
       break-inside: avoid-page;
     }
-    .print-card-findings { border-left: 4px solid #006a6a; }
+    .print-card-findings { border-left: 4px solid #006c46; }
     .print-card-actions { border-left: 4px solid #b45309; }
-    .print-card-doctor_prep { border-left: 4px solid #4b607c; }
+    .print-card-doctor_prep { border-left: 4px solid #3b6471; }
     .print-card-xai_reasoning { border-left: 4px solid #5e5ce6; }
-    .print-card-clinical_sources { border-left: 4px solid #006874; }
+    .print-card-clinical_sources { border-left: 4px solid #3b6471; }
     .print-card-header {
       display: flex;
       align-items: center;
       gap: 10px;
       padding: 9px 14px;
-      background: #f4f7f7;
-      border-bottom: 1px solid #dde4e3;
+      background: #f2f7f3;
+      border-bottom: 1px solid #dee4de;
     }
     .print-card-num {
       display: inline-flex;
@@ -301,31 +299,31 @@ export function printDoctorBriefPdf(title: string, markdown: string): void {
       border-radius: 8px;
       font-weight: 700;
       font-size: 8.5pt;
-      background: #dae5e4;
-      color: #191c1d;
+      background: #dee4de;
+      color: #171d19;
       flex-shrink: 0;
     }
-    .print-card-findings .print-card-num { background: #cce8e7; color: #004f4f; }
+    .print-card-findings .print-card-num { background: #d0e8d6; color: #00522f; }
     .print-card-actions .print-card-num { background: #ffedd5; color: #9a3412; }
-    .print-card-doctor_prep .print-card-num { background: #d3e4ff; color: #001c38; }
+    .print-card-doctor_prep .print-card-num { background: #bee9f8; color: #001c38; }
     .print-card-xai_reasoning .print-card-num { background: #e8e6ff; color: #3730a3; }
-    .print-card-clinical_sources .print-card-num { background: #97f0ff; color: #001f24; }
+    .print-card-clinical_sources .print-card-num { background: #bee9f8; color: #001f27; }
     .print-card-title {
       margin: 0;
       font-size: 11pt;
       font-weight: 700;
-      color: #191c1d;
+      color: #171d19;
     }
     .print-card-sub {
       margin: 1px 0 0 0;
       font-size: 8.2pt;
-      color: #4a5554;
+      color: #404943;
     }
     .print-card-body {
       padding: 11px 14px;
     }
     .md-h1, .md-h2, .md-h3, .md-h4 {
-      color: #191c1d;
+      color: #171d19;
       margin: 9px 0 5px 0;
     }
     .md-h1 { font-size: 13.5pt; }
@@ -344,14 +342,14 @@ export function printDoctorBriefPdf(title: string, markdown: string): void {
       font-size: 9pt;
     }
     .md-table th, .md-table td {
-      border: 1px solid #bec9c8;
+      border: 1px solid #c0c9c1;
       padding: 6px 8px;
       vertical-align: top;
     }
     .md-table th {
-      background: #edf2f2;
+      background: #e9efe9;
       font-weight: 700;
-      color: #191c1d;
+      color: #171d19;
     }
     .md-tr-abnormal td { background: #fffbeb; }
     .md-tr-critical td { background: #fef2f2; }
@@ -365,24 +363,24 @@ export function printDoctorBriefPdf(title: string, markdown: string): void {
     }
     .md-badge-critical { background: #ffdad6; color: #93000a; border: 1px solid #ffb4ab; }
     .md-badge-high { background: #ffedd5; color: #9a3412; border: 1px solid #fdba74; }
-    .md-badge-low { background: #d3e4ff; color: #004785; border: 1px solid #93c5fd; }
+    .md-badge-low { background: #bee9f8; color: #004785; border: 1px solid #93c5fd; }
     .md-badge-normal { background: #d1fae5; color: #065f46; border: 1px solid #6ee7b7; }
     .md-redacted-pill {
       display: inline-block;
       padding: 0 5px;
       border-radius: 4px;
-      background: #edf2f2;
-      border: 1px solid #bec9c8;
+      background: #e9efe9;
+      border: 1px solid #c0c9c1;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 8.2pt;
-      color: #3f4948;
+      color: #404943;
     }
     .md-callout {
       margin: 8px 0;
       padding: 8px 12px;
       border-radius: 8px;
-      border-left: 4px solid #006a6a;
-      background: #eef6f6;
+      border-left: 4px solid #006c46;
+      background: #ecf6ef;
     }
     .md-callout-urgent {
       border-left-color: #ba1a1a;
@@ -404,14 +402,14 @@ export function printDoctorBriefPdf(title: string, markdown: string): void {
       align-items: flex-start;
       gap: 9px;
       padding: 6px 0;
-      border-bottom: 1px dashed #dde4e3;
+      border-bottom: 1px dashed #dee4de;
     }
     .print-check-item:last-child { border-bottom: none; }
     .print-checkbox {
       width: 13px;
       height: 13px;
       margin-top: 3px;
-      border: 1.5px solid #4b607c;
+      border: 1.5px solid #3b6471;
       border-radius: 3px;
       flex-shrink: 0;
     }
@@ -426,8 +424,8 @@ export function printDoctorBriefPdf(title: string, markdown: string): void {
     .print-cite-item {
       padding: 8px 10px;
       border-radius: 8px;
-      border: 1px solid #dde4e3;
-      background: #fafdfd;
+      border: 1px solid #dee4de;
+      background: #fafdfa;
     }
     .print-cite-blocked_blog {
       background: #fef2f2;
@@ -451,32 +449,32 @@ export function printDoctorBriefPdf(title: string, markdown: string): void {
       font-size: 7.5pt;
       font-weight: 700;
     }
-    .print-cite-badge-journal { background: #cce8e7; color: #004f4f; }
-    .print-cite-badge-guideline { background: #d3e4ff; color: #00315c; }
+    .print-cite-badge-journal { background: #d0e8d6; color: #00522f; }
+    .print-cite-badge-guideline { background: #bee9f8; color: #00315c; }
     .print-cite-badge-unverified { background: #fef3c7; color: #92400e; }
     .print-cite-badge-blocked_blog { background: #ffdad6; color: #93000a; }
     .print-cite-id {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 7.5pt;
-      color: #3f4948;
-      background: #edf2f2;
+      color: #404943;
+      background: #e9efe9;
       padding: 1px 6px;
       border-radius: 4px;
     }
     .print-cite-body {
       font-size: 9pt;
-      color: #191c1d;
+      color: #171d19;
     }
     .print-cite-policy {
       margin: 9px 0 0 0;
       font-size: 8pt;
       font-style: italic;
-      color: #3f4948;
+      color: #404943;
     }
     .notes-box {
       margin-top: 14px;
       padding: 10px 14px;
-      border: 1px dashed #6f7979;
+      border: 1px dashed #707972;
       border-radius: 10px;
       min-height: 66px;
       break-inside: avoid-page;
@@ -486,7 +484,7 @@ export function printDoctorBriefPdf(title: string, markdown: string): void {
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.05em;
-      color: #3f4948;
+      color: #404943;
     }
     .disclaimer-footer {
       margin-top: 14px;
@@ -499,17 +497,28 @@ export function printDoctorBriefPdf(title: string, markdown: string): void {
       line-height: 1.45;
       break-inside: avoid-page;
     }
-  </style>
-</head>
-<body>
+    @media screen {
+      #kda-print-root { display: none !important; }
+    }
+    @media print {
+      html, body {
+        height: auto !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+      }
+      body > *:not(#kda-print-root) { display: none !important; }
+      #kda-print-root { display: block !important; }
+    }
+`;
+  const printBodyHtml = `
   <header class="clinical-header">
     <div>
-      <p class="brand-kicker">Doctor Visit Consultation Brief • XAI &amp; Peer-Reviewed Evidence</p>
+      <p class="brand-kicker">KonsultasiDokterAI • Doctor Visit Brief</p>
       <h1 class="doc-title">${safeTitle}</h1>
     </div>
     <div class="meta-box">
       <div>Prepared: ${generatedDate}</div>
-      <span class="privacy-pill">Local-First • PII Redacted • Zero Blogs</span>
+      <span class="privacy-pill">Stored on this device • identifiers masked</span>
     </div>
   </header>
 
@@ -524,49 +533,44 @@ export function printDoctorBriefPdf(title: string, markdown: string): void {
   <footer class="disclaimer-footer">
     <strong>Mandatory Medical Disclaimer:</strong> ${safeDisclaimer}
   </footer>
-</body>
-</html>`;
+`;
 
-  const existingFrame = document.getElementById('doctorapps-print-frame');
-  if (existingFrame && existingFrame.parentNode) {
-    existingFrame.parentNode.removeChild(existingFrame);
-  }
+  // The brief is rendered into the main document and shown only by the print stylesheet.
+  // Printing a hidden iframe does not work inside the desktop webview.
+  document.getElementById(PRINT_ROOT_ID)?.remove();
+  document.getElementById(PRINT_STYLE_ID)?.remove();
 
-  const iframe = document.createElement('iframe');
-  iframe.id = 'doctorapps-print-frame';
-  iframe.title = 'Doctor Visit Brief Print View';
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  iframe.style.opacity = '0';
-  iframe.style.pointerEvents = 'none';
-  document.body.appendChild(iframe);
+  const styleEl = document.createElement('style');
+  styleEl.id = PRINT_STYLE_ID;
+  styleEl.textContent = printCss;
+  document.head.appendChild(styleEl);
 
-  const frameDoc = iframe.contentDocument ?? iframe.contentWindow?.document;
-  if (!frameDoc || !iframe.contentWindow) {
-    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-    return;
-  }
+  const root = document.createElement('div');
+  root.id = PRINT_ROOT_ID;
+  root.setAttribute('aria-hidden', 'true');
+  root.innerHTML = printBodyHtml;
+  document.body.appendChild(root);
 
-  frameDoc.open();
-  frameDoc.write(printDocumentHtml);
-  frameDoc.close();
+  const previousTitle = document.title;
+  document.title = `${title || 'Doctor Visit Brief'} — Doctor Visit Brief`;
 
-  const triggerPrint = () => {
-    try {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-    } finally {
-      setTimeout(() => {
-        if (iframe.parentNode) {
-          iframe.parentNode.removeChild(iframe);
-        }
-      }, 60_000);
-    }
+  const cleanup = () => {
+    window.removeEventListener('afterprint', cleanup);
+    document.title = previousTitle;
+    root.remove();
+    styleEl.remove();
   };
+  window.addEventListener('afterprint', cleanup);
 
-  setTimeout(triggerPrint, 120);
+  // Let the browser lay the brief out before the dialog captures the page.
+  await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 60)));
+
+  try {
+    await printWindow();
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
+  // The native dialog does not always fire `afterprint`; the next print call also clears leftovers.
+  setTimeout(cleanup, 120_000);
 }

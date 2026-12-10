@@ -69,7 +69,7 @@
               d="M12 2.5L4.5 5.8v5.5c0 5.1 3.2 9.8 7.5 11.2 4.3-1.4 7.5-6.1 7.5-11.2V5.8L12 2.5z"
               stroke="currentColor"
               stroke-width="1.8"
-              fill="rgba(0, 106, 106, 0.14)"
+              style="fill: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)"
             />
             <path
               d="M12 8v8M8 12h8"
@@ -129,7 +129,7 @@
             <div class="card-tag primary">Educational Use</div>
             <h3>1. Not a Medical Diagnosis or Prescription</h3>
             <p>
-              <strong>DoctorApps</strong> translates medical terminology and prepares structured
+              <strong>KonsultasiDokterAI</strong> translates medical terminology and prepares structured
               questions for a licensed physician. Outputs do <strong>not</strong> constitute a
               medical diagnosis, clinical judgment, or prescription plan, and must never delay
               professional medical care.
@@ -181,7 +181,7 @@
               disabled={busy}
             />
             <span>
-              I understand that DoctorApps is an educational preparation assistant—not a medical
+              I understand that KonsultasiDokterAI is an educational preparation assistant—not a medical
               diagnostic device or physician—and I accept the Terms of Use, XAI Evidence Policy, &amp;
               Local Data Privacy Charter.
             </span>
@@ -222,6 +222,8 @@
 
 <style>
   .m3-scrim {
+    animation: md-enter-fade var(--md-sys-motion-duration-medium)
+      var(--md-sys-motion-easing-standard) both;
     position: fixed;
     inset: 0;
     z-index: 1000;
@@ -234,6 +236,8 @@
   }
 
   .m3-dialog {
+    animation: md-enter-scale var(--md-sys-motion-duration-medium4)
+      var(--md-sys-motion-easing-emphasized-decelerate) both;
     width: 100%;
     max-width: 740px;
     max-height: 90vh;

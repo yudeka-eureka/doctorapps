@@ -19,8 +19,12 @@ const GCM_TAG_LEN: usize = 16;
 /// Loads an existing 256-bit AES master key from `<app_data_dir>/master.key`, or creates
 /// the directory and writes a newly generated 32-byte key secured with `0o600` Unix permissions.
 pub fn load_or_create_key(app_data_dir: &Path) -> Result<[u8; 32], String> {
-    fs::create_dir_all(app_data_dir)
-        .map_err(|e| format!("Failed to create app data directory '{}': {e}", app_data_dir.display()))?;
+    fs::create_dir_all(app_data_dir).map_err(|e| {
+        format!(
+            "Failed to create app data directory '{}': {e}",
+            app_data_dir.display()
+        )
+    })?;
 
     #[cfg(unix)]
     {
@@ -89,8 +93,12 @@ fn write_key_file(key_path: &Path, key: &[u8; KEY_LEN]) -> Result<(), String> {
         file.sync_all()
             .map_err(|e| format!("Failed to flush master key '{}': {e}", key_path.display()))?;
 
-        fs::set_permissions(key_path, fs::Permissions::from_mode(0o600))
-            .map_err(|e| format!("Failed to set 0600 permissions on '{}': {e}", key_path.display()))?;
+        fs::set_permissions(key_path, fs::Permissions::from_mode(0o600)).map_err(|e| {
+            format!(
+                "Failed to set 0600 permissions on '{}': {e}",
+                key_path.display()
+            )
+        })?;
     }
 
     #[cfg(not(unix))]
@@ -117,8 +125,12 @@ fn enforce_owner_only_permissions(path: &Path) -> Result<(), String> {
     let metadata = fs::metadata(path)
         .map_err(|e| format!("Failed to inspect permissions on '{}': {e}", path.display()))?;
     if metadata.permissions().mode() & 0o777 != 0o600 {
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-            .map_err(|e| format!("Failed to enforce 0600 permissions on '{}': {e}", path.display()))?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|e| {
+            format!(
+                "Failed to enforce 0600 permissions on '{}': {e}",
+                path.display()
+            )
+        })?;
     }
     Ok(())
 }
@@ -224,8 +236,8 @@ mod tests {
         let key_a = derive_sha256_key(b"key-alpha", b"salt");
         let key_b = derive_sha256_key(b"key-beta", b"salt");
 
-        let ciphertext = encrypt_str(&key_a, "Confidential Lipid Panel: LDL 168 mg/dL")
-            .expect("encrypt");
+        let ciphertext =
+            encrypt_str(&key_a, "Confidential Lipid Panel: LDL 168 mg/dL").expect("encrypt");
 
         // Wrong key must fail GCM authentication.
         assert!(decrypt_str(&key_b, &ciphertext).is_err());

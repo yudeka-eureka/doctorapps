@@ -21,8 +21,11 @@
       </svg>
       Educational Only
     </span>
-    <span class="disclaimer-text">
-      Doctor-visit preparation &amp; XAI lab literacy — <strong>not a medical diagnosis or prescription</strong>.
+    <span
+      class="disclaimer-text"
+      title="Not a medical diagnosis or prescription. Verify Tindakan Pertama with a licensed physician; call emergency services for urgent symptoms."
+    >
+      <strong>Not a medical diagnosis or prescription.</strong>
       Verify <em>Tindakan Pertama</em> with a licensed physician; call emergency services for urgent symptoms.
     </span>
   </div>
@@ -53,7 +56,6 @@
     font-size: 0.76rem;
     color: var(--md-sys-color-on-surface-variant);
     flex-shrink: 0;
-    flex-wrap: wrap;
   }
 
   .disclaimer-copy {
@@ -82,6 +84,11 @@
   .disclaimer-text {
     color: var(--md-sys-color-on-surface-variant);
     line-height: 1.35;
+    /* One line at every width: the key sentence comes first, the rest truncates. */
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .disclaimer-text strong {
@@ -120,7 +127,13 @@
     transition: background-color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard);
   }
 
+  @media (max-width: 1100px) {
+    .m3-vault-chip {
+      display: none;
+    }
+  }
+
   .m3-terms-link:hover {
-    background: rgba(0, 106, 106, 0.08);
+    background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
   }
 </style>

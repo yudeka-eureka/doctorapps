@@ -80,6 +80,15 @@ impl AppState {
             .map_err(|e| format!("Provider health check task failed: {e}"))
     }
 
+    pub async fn list_provider_models_core(
+        &self,
+        provider: ProviderId,
+    ) -> Result<Vec<models::ModelOption>, String> {
+        tokio::task::spawn_blocking(move || providers::list_models(provider))
+            .await
+            .map_err(|e| format!("Model listing task failed: {e}"))
+    }
+
     pub fn list_conversations_core(&self) -> Result<Vec<ConversationSummary>, String> {
         self.db.list_conversations()
     }
@@ -218,6 +227,7 @@ impl AppState {
             role: "user".to_string(),
             content: effective_content.clone(),
             provider: Some(provider.as_str().to_string()),
+            model: None,
             attachment_ids: attachment_ids.clone(),
             disclaimer_appended: false,
             created_at: chrono::Utc::now().to_rfc3339(),
@@ -228,16 +238,12 @@ impl AppState {
         let mut document_contexts = Vec::new();
         let mut seen_doc_ids = std::collections::HashSet::new();
 
-        for doc in attached_docs
-            .iter()
-            .chain(existing_conv.documents.iter())
-        {
+        for doc in attached_docs.iter().chain(existing_conv.documents.iter()) {
             if !seen_doc_ids.insert(doc.id.clone()) {
                 continue;
             }
-            let doc_body = if let Some(override_text) = scrubbed_overrides
-                .as_ref()
-                .and_then(|map| map.get(&doc.id))
+            let doc_body = if let Some(override_text) =
+                scrubbed_overrides.as_ref().and_then(|map| map.get(&doc.id))
             {
                 override_text.clone()
             } else if use_scrubbed {
@@ -280,28 +286,36 @@ impl AppState {
             existing_conv.messages
         };
 
-        let prompt =
-            prompts::build_health_prompt(&outbound_history, &outbound_query, &document_contexts);
+        let prompt_mode =
+            prompts::select_prompt_mode(&outbound_history, !attachment_ids.is_empty());
+        let prompt = prompts::build_health_prompt(
+            &outbound_history,
+            &outbound_query,
+            &document_contexts,
+            prompt_mode,
+        );
 
         let assistant_msg_id = uuid::Uuid::new_v4().to_string();
         let stream_conv_id = conversation_id.clone();
         let stream_msg_id = assistant_msg_id.clone();
 
-        let stream_res = providers::stream_chat(provider, &prompt, |chunk| {
-            if !chunk.is_empty() {
-                on_event(StreamChunkEvent {
-                    conversation_id: stream_conv_id.clone(),
-                    message_id: stream_msg_id.clone(),
-                    delta: chunk.to_string(),
-                    done: false,
-                    error: None,
-                });
-            }
-        })
-        .await;
+        let chosen_model = settings.selected_models.get(provider.as_str()).cloned();
+        let stream_res =
+            providers::stream_chat(provider, chosen_model.as_deref(), &prompt, |chunk| {
+                if !chunk.is_empty() {
+                    on_event(StreamChunkEvent {
+                        conversation_id: stream_conv_id.clone(),
+                        message_id: stream_msg_id.clone(),
+                        delta: chunk.to_string(),
+                        done: false,
+                        error: None,
+                    });
+                }
+            })
+            .await;
 
-        let full_response = match stream_res {
-            Ok(text) => {
+        let chat_output = match stream_res {
+            Ok(output) => {
                 on_event(StreamChunkEvent {
                     conversation_id: conversation_id.clone(),
                     message_id: assistant_msg_id.clone(),
@@ -309,7 +323,7 @@ impl AppState {
                     done: true,
                     error: None,
                 });
-                text
+                output
             }
             Err(err) => {
                 on_event(StreamChunkEvent {
@@ -327,8 +341,9 @@ impl AppState {
             id: assistant_msg_id,
             conversation_id,
             role: "assistant".to_string(),
-            content: full_response,
+            content: chat_output.text,
             provider: Some(provider.as_str().to_string()),
+            model: chat_output.model,
             attachment_ids: Vec::new(),
             disclaimer_appended: true,
             created_at: chrono::Utc::now().to_rfc3339(),
@@ -410,9 +425,7 @@ fn update_settings(
 }
 
 #[tauri::command]
-async fn check_providers(
-    state: tauri::State<'_, AppState>,
-) -> Result<Vec<ProviderStatus>, String> {
+async fn check_providers(state: tauri::State<'_, AppState>) -> Result<Vec<ProviderStatus>, String> {
     state.check_providers_core().await
 }
 
@@ -489,6 +502,22 @@ async fn send_health_message(
 }
 
 #[tauri::command]
+async fn list_provider_models(
+    provider: ProviderId,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<models::ModelOption>, String> {
+    state.list_provider_models_core(provider).await
+}
+
+/// Opens the native print dialog for the main window (Save as PDF lives there on macOS).
+#[tauri::command]
+fn print_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .print()
+        .map_err(|e| format!("Failed to open the print dialog: {e}"))
+}
+
+#[tauri::command]
 fn export_doctor_brief(
     conversation_id: String,
     state: tauri::State<'_, AppState>,
@@ -528,9 +557,11 @@ pub fn run() {
             preview_pii,
             send_health_message,
             export_doctor_brief,
+            print_window,
+            list_provider_models,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running DoctorApps Tauri application");
+        .expect("error while running KonsultasiDokterAI Tauri application");
 }
 
 #[cfg(test)]

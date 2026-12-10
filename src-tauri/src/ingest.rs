@@ -77,7 +77,10 @@ pub fn extract_text_from_path(path: &Path) -> Result<String, String> {
 pub fn extract_text_from_bytes(filename: &str, bytes: &[u8]) -> Result<String, String> {
     let file_type = detect_file_type(filename)?;
     if bytes.is_empty() {
-        return Err(format!("Uploaded document '{}' is empty (0 bytes).", filename));
+        return Err(format!(
+            "Uploaded document '{}' is empty (0 bytes).",
+            filename
+        ));
     }
 
     match file_type.as_str() {
@@ -315,34 +318,32 @@ fn parse_docx_xml(xml: &str) -> Result<String, String> {
 
     loop {
         match reader.read_event() {
-            Ok(Event::Start(ref e)) => {
-                match e.local_name().as_ref() {
-                    b"t" => in_text_run = true,
-                    b"tr" => {
-                        table_row_depth += 1;
-                        if table_row_depth == 1 {
-                            current_row_cells.clear();
-                        }
+            Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
+                b"t" => in_text_run = true,
+                b"tr" => {
+                    table_row_depth += 1;
+                    if table_row_depth == 1 {
+                        current_row_cells.clear();
                     }
-                    b"tc" => {
-                        table_cell_depth += 1;
-                        if table_cell_depth == 1 {
-                            current_cell_paras.clear();
-                            current_para.clear();
-                        }
-                    }
-                    b"p" => {
+                }
+                b"tc" => {
+                    table_cell_depth += 1;
+                    if table_cell_depth == 1 {
+                        current_cell_paras.clear();
                         current_para.clear();
                     }
-                    b"tab" => {
-                        current_para.push('\t');
-                    }
-                    b"br" | b"cr" => {
-                        current_para.push('\n');
-                    }
-                    _ => {}
                 }
-            }
+                b"p" => {
+                    current_para.clear();
+                }
+                b"tab" => {
+                    current_para.push('\t');
+                }
+                b"br" | b"cr" => {
+                    current_para.push('\n');
+                }
+                _ => {}
+            },
             Ok(Event::Empty(ref e)) => match e.local_name().as_ref() {
                 b"tab" => current_para.push('\t'),
                 b"br" | b"cr" => current_para.push('\n'),
@@ -411,7 +412,6 @@ fn parse_docx_xml(xml: &str) -> Result<String, String> {
 
     Ok(lines.join("\n"))
 }
-
 
 /// Inline macOS Vision OCR Swift script invoked via `Command::new("/usr/bin/swift")`
 /// with the temporary image path passed strictly as `CommandLine.arguments[1]` (never shell-interpolated).
@@ -531,8 +531,7 @@ fn run_local_ocr_on_temp_file(image_path: &Path) -> Result<String, String> {
                 .output()
             {
                 Ok(output) if output.status.success() => {
-                    let text =
-                        normalize_extracted_text(&String::from_utf8_lossy(&output.stdout));
+                    let text = normalize_extracted_text(&String::from_utf8_lossy(&output.stdout));
                     if !text.is_empty() {
                         return Ok(text);
                     }
@@ -691,10 +690,7 @@ mod tests {
             if idx > 0 {
                 operations.push(Operation::new("Td", vec![0.into(), (-18).into()]));
             }
-            operations.push(Operation::new(
-                "Tj",
-                vec![Object::string_literal(*line)],
-            ));
+            operations.push(Operation::new("Tj", vec![Object::string_literal(*line)]));
         }
         operations.push(Operation::new("ET", vec![]));
 

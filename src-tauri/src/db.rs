@@ -32,8 +32,12 @@ impl Database {
             }
         }
 
-        let conn = Connection::open(db_path)
-            .map_err(|e| format!("Failed to open SQLite database '{}': {e}", db_path.display()))?;
+        let conn = Connection::open(db_path).map_err(|e| {
+            format!(
+                "Failed to open SQLite database '{}': {e}",
+                db_path.display()
+            )
+        })?;
 
         #[cfg(unix)]
         if db_path.exists() {
@@ -135,6 +139,24 @@ impl Database {
         )
         .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
 
+        // Databases created before the model column existed get it added here.
+        let has_model_column = conn.prepare("SELECT model FROM messages LIMIT 0").is_ok();
+        if !has_model_column {
+            conn.execute("ALTER TABLE messages ADD COLUMN model TEXT", [])
+                .map_err(|e| format!("Failed to add messages.model column: {e}"))?;
+        }
+
+        let has_models_column = conn
+            .prepare("SELECT selected_models_json FROM settings LIMIT 0")
+            .is_ok();
+        if !has_models_column {
+            conn.execute(
+                "ALTER TABLE settings ADD COLUMN selected_models_json TEXT NOT NULL DEFAULT '{}'",
+                [],
+            )
+            .map_err(|e| format!("Failed to add settings.selected_models_json column: {e}"))?;
+        }
+
         Ok(())
     }
 
@@ -146,7 +168,7 @@ impl Database {
     fn read_settings_from_conn(conn: &Connection) -> Result<AppSettings, String> {
         let row = conn
             .query_row(
-                "SELECT terms_accepted, terms_accepted_at, selected_provider, pii_scrubbing_enabled
+                "SELECT terms_accepted, terms_accepted_at, selected_provider, pii_scrubbing_enabled, selected_models_json
                  FROM settings WHERE id = 1",
                 [],
                 |row| {
@@ -154,14 +176,15 @@ impl Database {
                     let terms_accepted_at: Option<String> = row.get(1)?;
                     let provider_str: String = row.get(2)?;
                     let pii_enabled: i64 = row.get(3)?;
-                    Ok((terms_accepted, terms_accepted_at, provider_str, pii_enabled))
+                    let models_json: String = row.get(4)?;
+                    Ok((terms_accepted, terms_accepted_at, provider_str, pii_enabled, models_json))
                 },
             )
             .optional()
             .map_err(|e| format!("Failed to query settings: {e}"))?;
 
         match row {
-            Some((terms_accepted, terms_accepted_at, provider_str, pii_enabled)) => {
+            Some((terms_accepted, terms_accepted_at, provider_str, pii_enabled, models_json)) => {
                 let selected_provider =
                     ProviderId::from_str(&provider_str).unwrap_or(ProviderId::Antigravity);
                 Ok(AppSettings {
@@ -169,6 +192,7 @@ impl Database {
                     terms_accepted_at,
                     selected_provider,
                     pii_scrubbing_enabled: pii_enabled != 0,
+                    selected_models: serde_json::from_str(&models_json).unwrap_or_default(),
                 })
             }
             None => Ok(AppSettings::default()),
@@ -188,19 +212,32 @@ impl Database {
             None
         };
 
+        let clean_models: std::collections::BTreeMap<String, String> = settings
+            .selected_models
+            .iter()
+            .filter(|(provider, model)| {
+                ProviderId::from_str(provider).is_ok() && crate::providers::is_valid_model_id(model)
+            })
+            .map(|(k, v)| (k.clone(), v.trim().to_string()))
+            .collect();
+        let models_json = serde_json::to_string(&clean_models)
+            .map_err(|e| format!("Failed to serialize selected models: {e}"))?;
+
         conn.execute(
-            "INSERT INTO settings (id, terms_accepted, terms_accepted_at, selected_provider, pii_scrubbing_enabled)
-             VALUES (1, ?1, ?2, ?3, ?4)
+            "INSERT INTO settings (id, terms_accepted, terms_accepted_at, selected_provider, pii_scrubbing_enabled, selected_models_json)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(id) DO UPDATE SET
                 terms_accepted = excluded.terms_accepted,
                 terms_accepted_at = excluded.terms_accepted_at,
                 selected_provider = excluded.selected_provider,
-                pii_scrubbing_enabled = excluded.pii_scrubbing_enabled",
+                pii_scrubbing_enabled = excluded.pii_scrubbing_enabled,
+                selected_models_json = excluded.selected_models_json",
             params![
                 i64::from(settings.terms_accepted),
                 effective_accepted_at,
                 settings.selected_provider.as_str(),
                 i64::from(settings.pii_scrubbing_enabled),
+                models_json,
             ],
         )
         .map_err(|e| format!("Failed to update settings: {e}"))?;
@@ -331,7 +368,7 @@ impl Database {
         // Load messages in chronological order.
         let mut msg_stmt = conn
             .prepare(
-                "SELECT id, conversation_id, role, content_enc, provider, attachment_ids_json, disclaimer_appended, created_at
+                "SELECT id, conversation_id, role, content_enc, provider, attachment_ids_json, disclaimer_appended, created_at, model
                  FROM messages
                  WHERE conversation_id = ?1
                  ORDER BY created_at ASC, rowid ASC",
@@ -349,6 +386,7 @@ impl Database {
                     row.get::<_, String>(5)?,
                     row.get::<_, i64>(6)?,
                     row.get::<_, String>(7)?,
+                    row.get::<_, Option<String>>(8)?,
                 ))
             })
             .map_err(|e| format!("Failed to query messages: {e}"))?;
@@ -364,6 +402,7 @@ impl Database {
                 attachment_ids_json,
                 disclaimer_appended,
                 msg_created_at,
+                model,
             ) = row.map_err(|e| format!("Failed to read message row: {e}"))?;
 
             let content = decrypt_str(&self.key, &content_enc)?;
@@ -376,6 +415,7 @@ impl Database {
                 role,
                 content,
                 provider,
+                model,
                 attachment_ids,
                 disclaimer_appended: disclaimer_appended != 0,
                 created_at: msg_created_at,
@@ -458,8 +498,11 @@ impl Database {
             .transaction()
             .map_err(|e| format!("Failed to begin delete transaction: {e}"))?;
 
-        tx.execute("DELETE FROM messages WHERE conversation_id = ?1", params![id])
-            .map_err(|e| format!("Failed to delete conversation messages: {e}"))?;
+        tx.execute(
+            "DELETE FROM messages WHERE conversation_id = ?1",
+            params![id],
+        )
+        .map_err(|e| format!("Failed to delete conversation messages: {e}"))?;
         tx.execute(
             "DELETE FROM documents WHERE conversation_id = ?1",
             params![id],
@@ -702,8 +745,9 @@ impl Database {
                 provider,
                 attachment_ids_json,
                 disclaimer_appended,
-                created_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                created_at,
+                model
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 id,
                 msg.conversation_id,
@@ -713,6 +757,7 @@ impl Database {
                 attachment_ids_json,
                 i64::from(msg.disclaimer_appended),
                 created_at,
+                msg.model,
             ],
         )
         .map_err(|e| format!("Failed to insert encrypted message: {e}"))?;
@@ -733,6 +778,7 @@ impl Database {
             role: msg.role.clone(),
             content: msg.content.clone(),
             provider: msg.provider.clone(),
+            model: msg.model.clone(),
             attachment_ids: msg.attachment_ids.clone(),
             disclaimer_appended: msg.disclaimer_appended,
             created_at,
@@ -768,6 +814,7 @@ mod tests {
                 terms_accepted: true,
                 terms_accepted_at: accepted.terms_accepted_at.clone(),
                 selected_provider: ProviderId::Claude,
+                selected_models: Default::default(),
                 pii_scrubbing_enabled: false,
             })
             .expect("update settings");
@@ -824,6 +871,7 @@ mod tests {
                 content: "My LDL is 168 mg/dL and HbA1c is 7.8%. What should I ask my doctor?"
                     .to_string(),
                 provider: Some("claude".to_string()),
+                model: None,
                 attachment_ids: vec![saved_doc.id.clone()],
                 disclaimer_appended: false,
                 created_at: "2026-03-10T10:00:00Z".to_string(),
@@ -837,6 +885,7 @@ mod tests {
                 role: "assistant".to_string(),
                 content: "## 1. Key Findings\n**LDL 168 mg/dL (HIGH)**".to_string(),
                 provider: Some("claude".to_string()),
+                model: None,
                 attachment_ids: vec![],
                 disclaimer_appended: true,
                 created_at: "2026-03-10T10:00:05Z".to_string(),
@@ -864,14 +913,19 @@ mod tests {
         db.delete_conversation(&conv.id)
             .expect("delete conversation");
         assert!(db.get_conversation(&conv.id).is_err());
-        assert_eq!(db.get_document(&saved_doc.id).expect("get deleted doc"), None);
-        assert!(db.list_conversations().expect("list after delete").is_empty());
+        assert_eq!(
+            db.get_document(&saved_doc.id).expect("get deleted doc"),
+            None
+        );
+        assert!(db
+            .list_conversations()
+            .expect("list after delete")
+            .is_empty());
     }
 
     #[test]
     fn raw_sqlite_tables_and_disk_file_never_expose_plaintext_health_data() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("doctorapps-db-enc-{}", Uuid::new_v4()));
+        let temp_dir = std::env::temp_dir().join(format!("doctorapps-db-enc-{}", Uuid::new_v4()));
         let db_path = temp_dir.join("vault.sqlite3");
         let key = test_key();
         let db = Database::open(&db_path, &key).expect("open disk sqlite");
@@ -886,10 +940,12 @@ mod tests {
                 conversation_id: Some(conv.id.clone()),
                 filename: "siti_rahmawati_private_lab.pdf".to_string(),
                 file_type: "pdf".to_string(),
-                raw_text: "Nama Pasien: Siti Rahmawati | NIK: 3174055209900008 | Potassium: 6.4 mmol/L"
-                    .to_string(),
-                scrubbed_text: "Nama Pasien: [PATIENT_NAME] | NIK: [NATIONAL_ID] | Potassium: 6.4 mmol/L"
-                    .to_string(),
+                raw_text:
+                    "Nama Pasien: Siti Rahmawati | NIK: 3174055209900008 | Potassium: 6.4 mmol/L"
+                        .to_string(),
+                scrubbed_text:
+                    "Nama Pasien: [PATIENT_NAME] | NIK: [NATIONAL_ID] | Potassium: 6.4 mmol/L"
+                        .to_string(),
                 redactions: vec![
                     RedactionItem {
                         category: "Patient Name".to_string(),
@@ -915,6 +971,7 @@ mod tests {
             role: "user".to_string(),
             content: "Siti Rahmawati has Potassium 6.4 mmol/L and dizziness".to_string(),
             provider: Some("gemini".to_string()),
+            model: None,
             attachment_ids: vec![doc.id.clone()],
             disclaimer_appended: false,
             created_at: Utc::now().to_rfc3339(),
